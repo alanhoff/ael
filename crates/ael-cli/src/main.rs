@@ -11,6 +11,8 @@ mod runtime;
 mod setup;
 mod skill;
 mod watch;
+#[cfg(windows)]
+mod windows;
 
 pub(crate) use runtime::{RayonMode, configure_rayon};
 

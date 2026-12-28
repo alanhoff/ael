@@ -135,7 +135,7 @@ fn context_builds_transitive_footprints_snippets() {
             max_lines: 6,
             max_total_bytes: 1024,
         }),
-        scope: ContextScope::Full,
+        scope: Some(ContextScope::Full),
     };
     let bound = BoundWorkspace::new(repo.root(), &graph, &index);
     let env = build_context(&bound, &["operation.core::entry".into()], &opts);
@@ -159,7 +159,7 @@ fn context_builds_transitive_footprints_snippets() {
         &bound,
         "operation.core::entry",
         ContextOptions {
-            scope: ContextScope::Essential,
+            scope: Some(ContextScope::Essential),
             snippets: None,
         },
     );
@@ -303,7 +303,7 @@ fn context_projection_preserves_roots_and_invariants() {
             &bound,
             &roots,
             &ContextOptions {
-                scope,
+                scope: Some(scope),
                 snippets: None,
             },
         );
@@ -387,7 +387,7 @@ fn hub_context_skips_uses_peer_internals_and_protects_root_owned_states() {
         &["component.dispatch".to_string()],
         &ContextOptions {
             snippets: None,
-            scope: ContextScope::Full,
+            scope: Some(ContextScope::Full),
         },
     );
     assert!(
@@ -414,7 +414,7 @@ fn hub_context_skips_uses_peer_internals_and_protects_root_owned_states() {
         &bound,
         "component.dispatch",
         ContextOptions {
-            scope: ContextScope::Essential,
+            scope: Some(ContextScope::Essential),
             snippets: None,
         },
     );
@@ -535,7 +535,7 @@ fn context_projects_bounds_without_dangling_bindings() {
         "component.root",
         ContextOptions {
             snippets: None,
-            scope: ContextScope::Essential,
+            scope: Some(ContextScope::Essential),
         },
     );
     let kept = present(&env);
@@ -591,7 +591,7 @@ fn snippet_byte_truncation_matches_end_line_and_respects_tiny_budget() {
                     max_lines: 40,
                     max_total_bytes,
                 }),
-                scope: ContextScope::Full,
+                scope: Some(ContextScope::Full),
             },
         );
         assert_eq!(env.snippets.len(), 1, "{max_total_bytes}");
@@ -703,9 +703,7 @@ fn scan_makes_each_nested_go_module_and_python_project_a_build_unit() {
         .write("libs/tools/run.py", "def run():\n    return 2\n");
 
     let mut engine = ael_engine::Engine::new(ael_engine::EngineConfig::new(repo.root())).unwrap();
-    let scan = engine
-        .scan_report(&ael_engine::ScanOptions::default())
-        .unwrap();
+    let scan = engine.scan(&ael_engine::ScanOptions::default()).unwrap();
     let units: Vec<(&str, &str, &str)> = scan
         .build_units
         .items
@@ -787,7 +785,7 @@ fn scan_counts_go_and_python_importers_per_package_level_name() {
 
     let mut engine = ael_engine::Engine::new(ael_engine::EngineConfig::new(repo.root())).unwrap();
     let scan = engine
-        .scan_report(&ael_engine::ScanOptions {
+        .scan(&ael_engine::ScanOptions {
             symbols: true,
             ..Default::default()
         })
@@ -836,7 +834,7 @@ fn scan_leaves_generated_go_symbols_out_of_counts_and_lists_but_indexes_them() {
 
     let mut engine = ael_engine::Engine::new(ael_engine::EngineConfig::new(repo.root())).unwrap();
     let scan = engine
-        .scan_report(&ael_engine::ScanOptions {
+        .scan(&ael_engine::ScanOptions {
             symbols: true,
             ..Default::default()
         })

@@ -1017,13 +1017,13 @@ impl<'a> BoundWorkspace<'a> {
         let mut inline_hits = BTreeMap::new();
         let mut mixed_cache = MixedFileCache::default();
         for span in self.index().file_imports(file) {
-            // A proven typing guard is type-only: it never runs at runtime, so it
-            // cannot violate a runtime dependency firewall.
-            if self.index().import_type_only_origin(span) == TypeOnlyOrigin::ProvenTypingGuard {
-                continue;
-            }
             let inline = span.is_inline_import();
             let resolution = self.index().resolve_import(span);
+            // A proven typing guard is type-only: it never runs at runtime, so it
+            // cannot violate a runtime dependency firewall.
+            if resolution.type_only_origin == TypeOnlyOrigin::ProvenTypingGuard {
+                continue;
+            }
             if advise && let Some(warnings) = &mut advice {
                 self.source_root_diagnostics(span, &resolution, warnings);
             }

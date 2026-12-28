@@ -20,11 +20,7 @@ fn partial_reports_warn_and_keep_healthy_entities() {
         render::show(&engine.show(&ShowQuery::All).unwrap()),
         render::context(
             &engine
-                .context_for_display(
-                    &[target.into()],
-                    None,
-                    Some(ContextOptions::default().scope),
-                )
+                .context(&[target.into()], &ContextOptions::default())
                 .unwrap(),
         ),
         render::history::item(&engine.history(target, 0).unwrap(), false),

@@ -19,7 +19,7 @@ impl.Bind(ref.component("child")) {code = [impl.glob("app/**"), impl.file("app/m
 impl.Bind(ref.component("target")) {code = [impl.glob("private/**")]}
 "#).write("app/main.ts", "export const value = 1;").write("private/main.ts", "export const target = 1;");
     let mut engine = Engine::new(EngineConfig::new(repo.root())).unwrap();
-    let native_map = serde_json::to_value(engine.map().unwrap()).unwrap();
+    let native_map = serde_json::to_value(engine.map(None).unwrap()).unwrap();
     let native_contract =
         serde_json::to_value(engine.edit_contracts(&["app/main.ts".into()]).unwrap()).unwrap();
     let bundle = build_workbench_bundle(repo.root(), GitMetadata::default()).unwrap();

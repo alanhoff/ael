@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use similar::{DiffOp, TextDiff};
 use tempfile::TempDir;
 
-use crate::error::{EngineError, EngineResult, is_empty_workspace};
+use crate::error::{EngineError, EngineResult, is_empty_workspace, relativize_error};
 use crate::spec_fs::PINS_FILENAME;
 
 #[nutype::nutype(
@@ -1554,7 +1554,10 @@ impl<'a> GitRepo<'a> {
         // An `.ael/` with no authored `.k` file has no model, the same as no `.ael/` at all.
         match ael_kcl::load_workspace_from_ael_dir(&ael_dir) {
             Err(err) if is_empty_workspace(&err) => Ok(Workspace::default()),
-            Err(err) => Err(anyhow::Error::new(RevisionCompileError(err))),
+            Err(err) => Err(anyhow::Error::new(RevisionCompileError(relativize_error(
+                err,
+                temp.path(),
+            )))),
             Ok(workspace) => Ok(workspace),
         }
     }

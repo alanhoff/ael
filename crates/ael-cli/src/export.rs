@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ael_engine::schema::WorkspacesReport;
 use ael_engine::{
     CheckOptions, ContextScope, DEFAULT_HISTORY_COMMIT_LIMIT, Engine, EngineConfig, EngineError,
-    EngineResult, ShowQuery, ShowReport,
+    EngineResult, ScanOptions, ShowQuery, ShowReport,
 };
 use ael_model::{GitRevisions, Rule};
 use anyhow::{Context, Result};
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::daemon::NamedWorkspace;
 use crate::daemon::protocol::{CliContextRequest, CliRpc as _};
-use crate::daemon::router::{embedded_assets, relativized, resolve_named_workspaces};
+use crate::daemon::router::{embedded_assets, resolve_named_workspaces};
 
 /// The data file's name inside an exported site.
 const DATA_FILE: &str = "workbench.jsonl";
@@ -317,19 +317,22 @@ fn export_workspace(
     };
 
     let mut save = |chunk: &str, value: Value| records.push(&format!("w/{name}/{chunk}"), value);
-    save("graph", relativized(&graph, root)?)?;
-    save("map", relativized(&engine.map()?, root)?)?;
+    save("graph", serde_json::to_value(&graph)?)?;
+    save("map", serde_json::to_value(&engine.map(None)?)?)?;
     save(
         "check",
-        relativized(&engine.check(&CheckOptions::default())?, root)?,
+        serde_json::to_value(&engine.check(&CheckOptions::default())?)?,
     )?;
-    save("scan", relativized(&engine.scan()?, root)?)?;
+    save(
+        "scan",
+        serde_json::to_value(&engine.scan(&ScanOptions::default())?)?,
+    )?;
     // A snapshot has no revision pickers. Publishing local branch names would serve no reader.
     save("revisions", json!(GitRevisions::default()))?;
     save("git", json!(engine.git_state()))?;
 
     let entities = map_with_engines(matches, &open, |engine, detail| {
-        entity_chunk(engine, &detail.entity.key.to_string(), root, source)
+        entity_chunk(engine, &detail.entity.key.to_string(), source)
     })?;
 
     let mut files = BTreeSet::new();
@@ -369,7 +372,7 @@ fn export_workspace(
         .collect();
     let contracts = map_with_engines(&files, &open, |engine, file| {
         let contract = engine.edit_contracts(std::slice::from_ref(file))?;
-        Ok(json!({ "contract": relativized(&contract, root)? }))
+        Ok(json!({ "contract": contract }))
     })?;
     let mut file_index = BTreeMap::new();
     let mut texts = 0;
@@ -450,12 +453,7 @@ struct EntityChunk {
     anchors: Vec<Value>,
 }
 
-fn entity_chunk(
-    engine: &mut Engine,
-    key: &str,
-    root: &Path,
-    snippets: bool,
-) -> Result<EntityChunk> {
+fn entity_chunk(engine: &mut Engine, key: &str, snippets: bool) -> Result<EntityChunk> {
     let mut context = |scope, snippets| {
         CliContextRequest {
             compact: false,
@@ -465,14 +463,14 @@ fn entity_chunk(
         }
         .evaluate(engine)
     };
-    let full = relativized(&context(ContextScope::Full, snippets)?, root)?;
+    let full = serde_json::to_value(context(ContextScope::Full, snippets)?)?;
     let essential: Vec<String> = context(ContextScope::Essential, false)?
         .envelope
         .entities
         .iter()
         .map(|entity| entity.key.to_string())
         .collect();
-    let history = relativized(&engine.history(key, DEFAULT_HISTORY_COMMIT_LIMIT)?, root)?;
+    let history = serde_json::to_value(engine.history(key, DEFAULT_HISTORY_COMMIT_LIMIT)?)?;
     let anchors = full["envelope"]["resolved_anchors"]
         .as_array()
         .cloned()

@@ -27,9 +27,7 @@ fn present(env: &BuiltContext) -> BTreeSet<EntityKey> {
 /// Build a context envelope from a live [`Engine`], as `ael inspect` does.
 fn inspect(engine: &mut Engine, queries: &[&str], options: ContextOptions) -> BuiltContext {
     let queries: Vec<String> = queries.iter().map(|q| (*q).to_owned()).collect();
-    engine
-        .context_for_display(&queries, options.snippets, Some(options.scope))
-        .expect("context")
+    engine.context(&queries, &options).expect("context")
 }
 
 /// Repo with `.ael/kcl.mod` enabling `packs`, the `system.k` body, files, and a ready [`Engine`].
@@ -291,7 +289,7 @@ security.Label(ref.component("vault").operation("unseal")) { sanitizes = [ref.in
     );
     let opts = ContextOptions {
         snippets: None,
-        scope: ContextScope::Full,
+        scope: Some(ContextScope::Full),
     };
     let env = inspect(&mut engine, &["component.vault"], opts);
     let binding = |kind, id| &env.security_bindings[&key(kind, id)];
@@ -394,11 +392,7 @@ impl.Bind(ref.invariant("wal_before_balance")) {
     // The invariant's context marks the pinned check, label and code anchors.
     let inv_key = key(EntityKind::Invariant, "wal_before_balance");
     let test_env = engine
-        .context_for_display(
-            &[inv_key.to_string()],
-            None,
-            Some(ContextOptions::default().scope),
-        )
+        .context(&[inv_key.to_string()], &ContextOptions::default())
         .unwrap();
     for (kind, file) in [
         (AnchorPinKind::Verifier, "tests/ledger_tests.rs"),
@@ -436,11 +430,7 @@ impl.Bind(ref.invariant("wal_before_balance")) {
 
     // Component context truncates a multi-line Config `description` to one line.
     let cmp_env = engine
-        .context_for_display(
-            &["component.ledger".to_owned()],
-            None,
-            Some(ContextOptions::default().scope),
-        )
+        .context(&["component.ledger".to_owned()], &ContextOptions::default())
         .unwrap();
     assert_md(
         &render::context(&cmp_env),
@@ -505,7 +495,7 @@ ael.Flow("hot_loop") {
 
     let opts = ContextOptions {
         snippets: Some(SnippetOptions::default()),
-        scope: ContextScope::Full,
+        scope: Some(ContextScope::Full),
     };
     let env = inspect(&mut engine, &["operation.core::hot_path"], opts);
     assert_eq!(env.snippets.len(), 1);
@@ -525,7 +515,7 @@ ael.Flow("hot_loop") {
 
     let opts = ContextOptions {
         snippets: None,
-        scope: ContextScope::Essential,
+        scope: Some(ContextScope::Essential),
     };
     let tight = inspect(&mut engine, &["flow.hot_loop"], opts);
     assert!(present(&tight).contains(&key(EntityKind::Flow, "hot_loop")));
@@ -916,7 +906,7 @@ fn scan_report_scopes_sections_and_renders_anchor_recipes() {
     let mut engine = Engine::new(EngineConfig::new(repo.root())).unwrap();
 
     // A bare scan stays compact: no raw test dump and no reversed "candidate forbids" table.
-    let bare = engine.scan().unwrap();
+    let bare = engine.scan(&ScanOptions::default()).unwrap();
     assert!(bare.tests.is_none(), "default scan must omit test dump");
     assert_md(&render::scan(&bare), &[], &["Candidate forbids"]);
     assert_eq!(bare.cycles.len(), 1);
@@ -934,7 +924,7 @@ fn scan_report_scopes_sections_and_renders_anchor_recipes() {
 
     // `--path` scopes every section, `--symbols --internal --tests` widen the inventory.
     let scoped = engine
-        .scan_report(&ScanOptions {
+        .scan(&ScanOptions {
             path: Some("crates/journal".to_owned()),
             symbols: true,
             internal: true,
@@ -1030,7 +1020,7 @@ fn scan_report_scopes_sections_and_renders_anchor_recipes() {
         .count();
     assert_eq!(imports, 1, "{jsonl}");
     let disabled = engine
-        .scan_report(&ScanOptions {
+        .scan(&ScanOptions {
             git_window: 0,
             ..Default::default()
         })
@@ -1041,7 +1031,7 @@ fn scan_report_scopes_sections_and_renders_anchor_recipes() {
     // A broken `.ael/` must NOT fail `scan` — owners fall back cleanly to empty.
     repo.spec("system.k", "not valid kcl {{{");
     let broken = engine
-        .scan()
+        .scan(&ScanOptions::default())
         .expect("scan must succeed even with broken .ael/");
     assert!(broken.groups.items.iter().all(|g| g.owners.is_empty()));
 }
@@ -1059,12 +1049,12 @@ fn scan_shows_declarations_only_with_symbols() {
     }
     let mut engine =
         ael_engine::Engine::new(ael_engine::EngineConfig::new(anchor_repo.root())).unwrap();
-    let default_scan = engine.scan().unwrap();
+    let default_scan = engine.scan(&ScanOptions::default()).unwrap();
     assert!(default_scan.symbols.is_none());
     assert!(!render::scan(&default_scan).contains("## Public declarations"));
 
     let sym_scan = engine
-        .scan_report(&ael_engine::ScanOptions {
+        .scan(&ael_engine::ScanOptions {
             symbols: true,
             ..Default::default()
         })
@@ -1370,18 +1360,14 @@ ael.Tradeoff("cache_vs_freshness") {
         &[],
     );
 
-    let map_md = render::map(&engine.map().unwrap());
+    let map_md = render::map(&engine.map(None).unwrap());
     assert_md(
         &map_md,
         &["## Components\n\n! marks forbidden imports"],
         &[],
     );
 
-    let scan_md = render::scan(
-        &engine
-            .scan_report(&ael_engine::ScanOptions::default())
-            .unwrap(),
-    );
+    let scan_md = render::scan(&engine.scan(&ael_engine::ScanOptions::default()).unwrap());
     assert_md(
         &scan_md,
         &[

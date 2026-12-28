@@ -23,7 +23,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any, get, post};
 use axum::{Json, Router};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::{Mutex, Notify};
 
 use super::protocol::{
@@ -452,18 +452,20 @@ async fn api_graph(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (root, report) = state
+    let (_, report) = state
         .run_shared_read(&ws, |engine| engine.show(&ShowQuery::All))
         .await?;
-    Ok(relativized_json_response(&report, &root))
+    Ok(json_response(StatusCode::OK, report))
 }
 
 async fn api_map(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (root, map) = state.run_shared_read(&ws, Engine::map).await?;
-    Ok(relativized_json_response(&map, &root))
+    let (_, map) = state
+        .run_shared_read(&ws, |engine| engine.map(None))
+        .await?;
+    Ok(json_response(StatusCode::OK, map))
 }
 
 async fn api_contract(
@@ -475,7 +477,7 @@ async fn api_contract(
         .remove("file")
         .filter(|file| !file.trim().is_empty() && !file.starts_with(['/', '\\']))
         .ok_or_else(|| ApiRejection::bad_request("expected a repository-relative file path"))?;
-    let (root, batch) = state
+    let (_, batch) = state
         .run_shared_read(&ws, move |engine| engine.edit_contracts(&[file]))
         .await?;
     if let [EditContractItem::Error { error, .. }] = batch.items.as_slice()
@@ -486,15 +488,17 @@ async fn api_contract(
     {
         return Err(ApiRejection::bad_request(error.message.clone()));
     }
-    Ok(relativized_json_response(&batch, &root))
+    Ok(json_response(StatusCode::OK, batch))
 }
 
 async fn api_scan(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (root, scan) = state.run_engine(&ws, Engine::scan).await?;
-    Ok(relativized_json_response(&scan, &root))
+    let (_, scan) = state
+        .run_engine(&ws, |engine| engine.scan(&Default::default()))
+        .await?;
+    Ok(json_response(StatusCode::OK, scan))
 }
 
 /// `GET /api/w/{ws}/check[?strict=true][&base=<rev>]`, with the same semantics as
@@ -506,7 +510,7 @@ async fn api_check(
 ) -> Result<Response, ApiRejection> {
     let strict = parse_flag(params.get("strict").map(String::as_str), false, "strict")?;
     let base = parse_revision(params.get("base").map(String::as_str))?;
-    let (root, report) = state
+    let (_, report) = state
         .run_check(&ws, move |engine| {
             engine.check(&CheckOptions {
                 strict,
@@ -515,7 +519,7 @@ async fn api_check(
             })
         })
         .await?;
-    Ok(relativized_json_response(&report, &root))
+    Ok(json_response(StatusCode::OK, report))
 }
 
 async fn api_history(
@@ -523,12 +527,12 @@ async fn api_history(
     AxumPath((ws, key)): AxumPath<(String, String)>,
 ) -> Result<Response, ApiRejection> {
     validate_entity_key(&key)?;
-    let (root, report) = state
+    let (_, report) = state
         .run_engine(&ws, move |engine| {
             engine.history(&key, DEFAULT_HISTORY_COMMIT_LIMIT)
         })
         .await?;
-    Ok(relativized_json_response(&report, &root))
+    Ok(json_response(StatusCode::OK, report))
 }
 
 /// `GET /api/w/{ws}/context/{key}`: the entity's context envelope (see [`ContextQuery`]).
@@ -623,13 +627,13 @@ async fn context_response(
         snippets,
         scope,
     };
-    let (root, rendered) = state
+    let (_, rendered) = state
         .run_shared_read(ws, move |engine| request.evaluate(engine))
         .await?;
     if markdown {
-        Ok(relativized_json_response(&rendered, &root))
+        Ok(json_response(StatusCode::OK, rendered))
     } else {
-        Ok(relativized_json_response(&rendered.envelope, &root))
+        Ok(json_response(StatusCode::OK, rendered.envelope))
     }
 }
 
@@ -646,7 +650,7 @@ async fn api_diff(
     let markdown = parse_markdown_format(params.get("format").map(String::as_str))?;
     let base = a.unwrap_or_else(GitRev::head);
     let head = b.map_or(DiffTarget::Worktree, DiffTarget::Revision);
-    let (root, (report, rendered)) = state
+    let (_, (report, rendered)) = state
         .run_engine(&ws, move |engine| {
             let report = engine.diff(&base, &head)?;
             let rendered =
@@ -655,10 +659,10 @@ async fn api_diff(
         })
         .await?;
     match rendered {
-        None => Ok(relativized_json_response(&report, &root)),
-        Some(markdown) => Ok(relativized_json_response(
-            &RenderedDiff { report, markdown },
-            &root,
+        None => Ok(json_response(StatusCode::OK, report)),
+        Some(markdown) => Ok(json_response(
+            StatusCode::OK,
+            RenderedDiff { report, markdown },
         )),
     }
 }
@@ -869,7 +873,7 @@ fn content_type_for(path: &Path) -> &'static str {
 }
 
 // ---------------------------------------------------------------------------
-// Input validation, path relativization, and error mapping
+// Input validation and error mapping
 // ---------------------------------------------------------------------------
 
 fn validate_entity_key(value: &str) -> Result<(), ApiRejection> {
@@ -1009,82 +1013,6 @@ pub(crate) fn resolve_named_workspaces(
     Ok(resolved)
 }
 
-/// `value` as JSON with the paths below `root` made workspace-relative.
-pub(crate) fn relativized<T: Serialize>(value: &T, root: &Path) -> serde_json::Result<Value> {
-    let mut val = serde_json::to_value(value)?;
-    let root_str = root.to_string_lossy();
-    let prefix = format!("{root_str}/");
-    let tmp_dir = std::env::temp_dir()
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::temp_dir());
-    let tmp_prefix = format!("{}/", tmp_dir.to_string_lossy().trim_end_matches('/'));
-    relativize_value(&mut val, &root_str, &prefix, &tmp_prefix);
-    Ok(val)
-}
-
-fn relativized_json_response<T: Serialize>(value: &T, root: &Path) -> Response {
-    match relativized(value, root) {
-        Ok(val) => json_response(StatusCode::OK, val),
-        Err(err) => json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorEnvelope::new(
-                super::protocol::ApiErrorCode::SerializationError,
-                err.to_string(),
-            ),
-        ),
-    }
-}
-
-fn relativize_value(val: &mut Value, root: &str, prefix: &str, tmp_prefix: &str) {
-    match val {
-        Value::String(s) => {
-            let stripped = strip_revision_tempdirs(s, tmp_prefix);
-            if stripped == root {
-                *s = ".".to_string();
-            } else if stripped.contains(prefix) {
-                *s = stripped.replace(prefix, "");
-            } else if stripped != *s {
-                *s = stripped;
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                relativize_value(item, root, prefix, tmp_prefix);
-            }
-        }
-        Value::Object(map) => {
-            for v in map.values_mut() {
-                relativize_value(v, root, prefix, tmp_prefix);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Strip `<tmpdir>/.tmpXXXXXX/` prefixes emitted by Git revision exports (`TempDir::new()`).
-fn strip_revision_tempdirs(input: &str, tmp_prefix: &str) -> String {
-    let needle = format!("{tmp_prefix}.tmp");
-    if !input.contains(&needle) {
-        return input.to_string();
-    }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(idx) = rest.find(&needle) {
-        out.push_str(&rest[..idx]);
-        let after = &rest[idx + needle.len()..];
-        let bytes = after.as_bytes();
-        if bytes.len() >= 7 && bytes[..6].iter().all(u8::is_ascii_alphanumeric) && bytes[6] == b'/'
-        {
-            rest = &after[7..];
-        } else {
-            out.push_str(&needle);
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 fn json_response<T: Serialize>(status: StatusCode, body: T) -> Response {
     let mut resp = (status, Json(body)).into_response();
     resp.headers_mut()
@@ -1163,6 +1091,7 @@ mod tests {
     use super::*;
     use crate::daemon::client::DaemonClient;
     use ael_testkit::TestRepo;
+    use serde_json::Value;
     use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream, UnixListener};
@@ -1363,7 +1292,7 @@ mod tests {
                 .run_engine("self", move |engine| {
                     general_entered.send(()).unwrap();
                     general_paused.blocking_recv().ok();
-                    engine.scan()
+                    engine.scan(&Default::default())
                 })
                 .await
                 .unwrap_or_else(|err| panic!("scan failed: {}", err.message))
@@ -1685,7 +1614,7 @@ mod tests {
                 .run_engine("self", move |engine| {
                     general_entered.send(()).unwrap();
                     general_paused.blocking_recv().ok();
-                    engine.scan()
+                    engine.scan(&Default::default())
                 })
                 .await
                 .unwrap_or_else(|err| panic!("scan failed: {}", err.message))

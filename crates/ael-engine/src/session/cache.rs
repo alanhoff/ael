@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use walkdir::WalkDir;
 
 use crate::bound::{CleanSources, ComponentOwnership};
-use crate::error::{EngineError, EngineResult};
+use crate::error::{EngineError, EngineResult, relativize_error, relativize_message};
 use crate::features::build_head_index_config;
 use crate::git::{
     GitRepo, GitRev, SourceSnapshot, WorktreeChanged, WorktreeSource, retry_worktree,
@@ -346,9 +346,10 @@ struct LiveState {
 
 impl LiveState {
     fn refresh_spec(&mut self, repo_root: &Path, ael_dir: &Path) -> EngineResult<bool> {
+        let ael_display = ael_dir.strip_prefix(repo_root).unwrap_or(ael_dir);
         let exists = ael_dir
             .try_exists()
-            .with_context(|| format!("checking {}", ael_dir.display()))
+            .with_context(|| format!("checking {}", ael_display.display()))
             .map_err(EngineError::Io)?;
         if !exists {
             if self.workspace.take().is_some() {
@@ -357,7 +358,8 @@ impl LiveState {
             self.ownership = None;
             return Err(EngineError::MissingSpec);
         }
-        let latest_spec = Fingerprint::for_spec(repo_root, ael_dir).map_err(EngineError::Io)?;
+        let latest_spec = Fingerprint::for_spec(repo_root, ael_dir)
+            .map_err(|err| EngineError::Io(relativize_error(err, repo_root)))?;
         if self
             .workspace
             .as_ref()
@@ -379,7 +381,7 @@ impl LiveState {
                     EngineError::UninitializedSpecDir
                 });
             }
-            Err(err) => return Err(EngineError::Compile(err)),
+            Err(err) => return Err(EngineError::Compile(relativize_error(err, repo_root))),
         };
         let config = build_head_index_config(&workspace)?;
         self.workspace = Some(Arc::new(CompiledWorkspace {
@@ -710,14 +712,21 @@ impl LiveCache {
                     super::SpecLoadPolicy::GracefulDegrade => {
                         let ws = if ael_dir.join("kcl.mod").is_file() {
                             crate::features::manifest_settings(ael_dir).unwrap_or_else(|e| {
-                                degraded_notes
-                                    .push(format!("head manifest settings unreadable: {e:#}"));
+                                degraded_notes.push(format!(
+                                    "head manifest settings unreadable: {}",
+                                    relativize_message(&format!("{e:#}"), repo_root)
+                                ));
                                 Workspace::default()
                             })
                         } else {
                             Workspace::default()
                         };
-                        super::head_index_config_or_fallback(&ws, false, &mut degraded_notes)
+                        super::head_index_config_or_fallback(
+                            &ws,
+                            false,
+                            repo_root,
+                            &mut degraded_notes,
+                        )
                     }
                 },
                 Err(err) => match policy {
@@ -728,12 +737,13 @@ impl LiveCache {
                     super::SpecLoadPolicy::GracefulDegrade => {
                         has_authored_spec = ael_dir.is_dir()
                             && ael_kcl::has_authored_files(ael_dir).unwrap_or(false);
-                        let message = format!("{err:#}");
+                        let message = relativize_message(&format!("{err:#}"), repo_root);
                         degraded_notes.push(format!("head workspace load failed: {message}"));
                         load_errors.push(message);
                         super::head_index_config_or_fallback(
                             &Workspace::default(),
                             has_authored_spec,
+                            repo_root,
                             &mut degraded_notes,
                         )
                     }
@@ -744,7 +754,7 @@ impl LiveCache {
                 match state.refresh_retry(repo_root, &config, lowerings, None, None) {
                     Ok(reloaded) => reloaded,
                     Err(err) if policy == super::SpecLoadPolicy::GracefulDegrade => {
-                        let message = format!("{err:#}");
+                        let message = relativize_message(&format!("{err:#}"), repo_root);
                         degraded_notes.push(format!("head worktree index failed: {message}"));
                         load_errors.push(message);
                         state.refresh_retry(
@@ -1354,7 +1364,7 @@ impl.Bind(ref.component("core")) { code = [impl.glob("src/**")] }
                 .len(),
             1
         );
-        assert!(reader.scan().unwrap().file_count >= 1);
+        assert!(reader.scan(&Default::default()).unwrap().file_count >= 1);
         assert_eq!(reader.lowering_count(), initial_lowerings);
         assert!(Arc::ptr_eq(
             &checker.live.index.as_ref().unwrap().index,
@@ -1431,7 +1441,7 @@ impl.Bind(ref.component("b")) { code = [impl.glob("src/b.rs")] }
 "#,
             ),
         );
-        let _ = reader.map().unwrap();
+        let _ = reader.map(None).unwrap();
 
         // Now add a `forbids` violation in W3 with zero source edits. Checker must invalidate
         // `clean_sources` via monotonic `workspace_generation` (never raw pointer identity).
@@ -1511,7 +1521,7 @@ impl.Bind(ref.component("core")) { code = [impl.glob("src/**")] }
                 } else {
                     let _ = fs::write(&system_k, &saved);
                 }
-                let _ = eng.map();
+                let _ = eng.map(None);
             }
         });
         t1.join().expect("vet thread must not panic");

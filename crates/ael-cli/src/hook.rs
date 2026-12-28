@@ -155,7 +155,7 @@ fn session_file(path: &Path, lock: bool) -> std::io::Result<File> {
 }
 
 #[cfg(windows)]
-use ael_engine::spec_fs::windows::open_file as session_file;
+use crate::windows::open_file as session_file;
 
 fn update_session_file<T>(
     path: &Path,

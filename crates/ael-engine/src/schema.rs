@@ -445,7 +445,7 @@ impl.Bind(ref.component("store")) {
                 })
                 .unwrap(),
         );
-        assert_report_schema("MapReport", engine.map().unwrap());
+        assert_report_schema("MapReport", engine.map(None).unwrap());
         assert_report_schema(
             "VetReport",
             engine
@@ -486,7 +486,7 @@ impl.Bind(ref.component("store")) {
             .context(&[target.to_owned()], &ContextOptions::default())
             .unwrap();
         assert_eq!(context.impl_bindings.values().next().unwrap().code.len(), 2);
-        assert_report_schema("ContextEnvelope", context);
+        assert_report_schema("ContextEnvelope", &context.envelope);
         assert_report_schema(
             "DiffReport",
             engine

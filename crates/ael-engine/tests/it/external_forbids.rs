@@ -897,7 +897,7 @@ impl.Bind(ref.component("client")) { code = [impl.glob("apps/game/src/**")] }"#,
         report.diagnostics()
     );
 
-    let scan = engine.scan().unwrap();
+    let scan = engine.scan(&Default::default()).unwrap();
     let external: Vec<&str> = scan
         .external_imports
         .items

@@ -1,6 +1,6 @@
 //! Typed error hierarchy for [`crate::Engine`] and engine subsystems.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ael_model::ResolveEntityError;
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,73 @@ pub enum EngineError {
     /// Filesystem or dirfd-contained spec I/O failed.
     #[error(transparent)]
     Io(anyhow::Error),
+}
+
+/// Replace occurrences of `root` (raw or canonical) in `text` with workspace-relative paths.
+pub(crate) fn relativize_message(text: &str, root: &Path) -> String {
+    let mut roots = vec![root.to_path_buf()];
+    if let Ok(canon) = root.canonicalize()
+        && canon != root
+    {
+        roots.push(canon);
+    }
+    let mut out = text.to_owned();
+    for root in roots {
+        let raw = root.to_string_lossy();
+        out = relativize_text_with_root(&out, &raw);
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            out = relativize_text_with_root(&out, stripped);
+            if stripped.contains('\\') {
+                out = relativize_text_with_root(&out, &stripped.replace('\\', "/"));
+            }
+        } else if raw.contains('\\') {
+            out = relativize_text_with_root(&out, &raw.replace('\\', "/"));
+        }
+    }
+    out
+}
+
+fn relativize_text_with_root(text: &str, root: &str) -> String {
+    let needle = root.trim_end_matches(['/', '\\']);
+    if needle.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut start = 0;
+    for (i, _) in text.match_indices(needle) {
+        if i < start {
+            continue;
+        }
+        if i != 0 && !text[..i].ends_with(|c: char| c.is_whitespace() || "`'\"(:=[,{".contains(c)) {
+            continue;
+        }
+        let end = i + needle.len();
+        let rest = &text[end..];
+        if rest.starts_with(['/', '\\']) {
+            out.push_str(&text[start..i]);
+            start = end + 1;
+        } else if rest.is_empty()
+            || rest.starts_with(|c: char| c.is_whitespace() || "`'\"),:]}".contains(c))
+        {
+            out.push_str(&text[start..i]);
+            out.push('.');
+            start = end;
+        }
+    }
+    out.push_str(&text[start..]);
+    out
+}
+
+/// Relativize a host path out of an error's rendered chain, preserving the original error when
+/// no host path matched so typed downcasts remain intact.
+pub(crate) fn relativize_error(err: anyhow::Error, root: &Path) -> anyhow::Error {
+    let message = format!("{err:#}");
+    let sanitized = relativize_message(&message, root);
+    if sanitized == message {
+        err
+    } else {
+        anyhow::anyhow!("{sanitized}")
+    }
 }
 
 impl EngineError {

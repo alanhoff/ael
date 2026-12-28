@@ -29,10 +29,21 @@ impl Default for SnippetOptions {
 }
 
 /// Controls optional inline snippet resolution and scope for [`ContextBuilder`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextOptions {
     pub snippets: Option<SnippetOptions>,
-    pub scope: ContextScope,
+    /// Explicit scope; `None` chooses [`ContextScope::Essential`] for a single resolved root
+    /// and [`ContextScope::Full`] otherwise.
+    pub scope: Option<ContextScope>,
+}
+
+impl Default for ContextOptions {
+    fn default() -> Self {
+        Self {
+            snippets: None,
+            scope: Some(ContextScope::Full),
+        }
+    }
 }
 
 /// Engine context projection with non-serialized CLI rendering metadata.
@@ -117,30 +128,18 @@ impl<'a> ContextBuilder<'a> {
     /// snippets, transitive operation footprints and active config gates.
     #[must_use]
     pub fn build(self, queries: &[String]) -> BuiltContext {
-        let scope = self.options.scope;
-        self.build_with_scope(queries, Some(scope))
-    }
-
-    /// Build a context envelope choosing [`ContextScope::Essential`] for a single resolved root
-    /// and [`ContextScope::Full`] otherwise when `explicit_scope` is `None`.
-    #[must_use]
-    pub(crate) fn build_with_scope(
-        self,
-        queries: &[String],
-        explicit_scope: Option<ContextScope>,
-    ) -> BuiltContext {
-        let (root_keys, mut envelope) = self.expand_neighborhood(queries, explicit_scope);
-        let (resolved_anchors, unresolved_anchors) = self.resolve_anchors(&envelope.entities);
+        let (root_keys, mut context) = self.expand_neighborhood(queries, self.options.scope);
+        let (resolved_anchors, unresolved_anchors) = self.resolve_anchors(&context.entities);
         let snippets = match self.options.snippets {
             Some(ref snippet_opts) => {
                 self.resolve_snippets_scoped(&resolved_anchors, &root_keys, snippet_opts)
             }
             None => Vec::new(),
         };
-        envelope.resolved_anchors = resolved_anchors;
-        envelope.unresolved_anchors = unresolved_anchors;
-        envelope.snippets = snippets;
-        envelope.compile_errors = self.compile_errors;
-        envelope
+        context.resolved_anchors = resolved_anchors;
+        context.unresolved_anchors = unresolved_anchors;
+        context.snippets = snippets;
+        context.compile_errors = self.compile_errors;
+        context
     }
 }

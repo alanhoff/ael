@@ -1634,7 +1634,7 @@ impl<'a> BoundWorkspace<'a> {
     ) -> BTreeMap<&'a EntityKey, ImportComponentHit> {
         // A proven typing guard never executes at runtime, so it does not form a
         // runtime component dependency edge (while `refs`/`scan` keep the file edge).
-        if self.index.import_type_only_origin(span) == TypeOnlyOrigin::ProvenTypingGuard {
+        if resolution.type_only_origin == TypeOnlyOrigin::ProvenTypingGuard {
             return BTreeMap::new();
         }
         if resolution.files.is_empty()
