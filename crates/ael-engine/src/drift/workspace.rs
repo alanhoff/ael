@@ -11,7 +11,7 @@ use ael_ast::model::{ImportResolution, TypeOnlyOrigin};
 use ael_ast::resolve::LookupMode;
 use ael_ast::{IgnoreFilter, NamedImport, Role, SymbolIndex, SymbolSpan};
 use ael_model::{
-    DecisionPolicy, Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin,
+    Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin,
     GoverningDecision, Graph, Pinfile, ReexportHop, Rule, Severity, SourceLoc,
 };
 use anyhow::Result;
@@ -331,44 +331,38 @@ impl ForbiddenBoundary {
             .iter()
             .map(ael_model::ForbidRule::key)
             .collect();
+        let mut keys: BTreeSet<_> = per
+            .iter()
+            .flat_map(|target| graph.incoming(target))
+            .filter(|edge| {
+                matches!(edge.rel, EdgeRel::Affects | EdgeRel::MotivatedBy)
+                    && edge.src.kind == EntityKind::Decision
+            })
+            .map(|edge| &edge.src)
+            .chain(per.iter().filter(|key| key.kind == EntityKind::Decision))
+            .collect();
         if per.is_empty() {
             // A bare forbid has no cited policy. A decision governing its declared target
             // can explain the boundary when the decision is itself motivated by a constraint.
-            let target = self.origin.entry.key();
-            let mut decisions = BTreeMap::new();
-            for edge in graph.incoming(&target) {
-                if edge.rel == EdgeRel::Affects
-                    && edge.src.kind == EntityKind::Decision
-                    && graph.outgoing(&edge.src).iter().any(|out| {
-                        out.rel == EdgeRel::MotivatedBy && out.dst.kind == EntityKind::Constraint
+            keys.extend(
+                graph
+                    .incoming(&self.origin.entry.key())
+                    .iter()
+                    .filter(|edge| {
+                        edge.rel == EdgeRel::Affects && edge.src.kind == EntityKind::Decision
                     })
-                    && let Some(decision) = graph
-                        .entities
-                        .get(&edge.src)
-                        .and_then(GoverningDecision::from_entity)
-                {
-                    decisions.insert(edge.src.clone(), decision);
-                }
-            }
-            return decisions.into_values().collect();
+                    .filter(|edge| {
+                        graph.outgoing(&edge.src).iter().any(|motivation| {
+                            motivation.rel == EdgeRel::MotivatedBy
+                                && motivation.dst.kind == EntityKind::Constraint
+                        })
+                    })
+                    .map(|edge| &edge.src),
+            );
         }
-        let mut decisions: BTreeMap<EntityKey, GoverningDecision> = graph
-            .decisions_matching(per.iter(), DecisionPolicy::Hierarchy)
-            .into_iter()
-            .map(|decision| (decision.key.clone(), decision))
-            .collect();
-        for key in &per {
-            if key.kind == EntityKind::Decision
-                && !decisions.contains_key(key)
-                && let Some(decision) = graph
-                    .entities
-                    .get(key)
-                    .and_then(GoverningDecision::from_entity)
-            {
-                decisions.insert(key.clone(), decision);
-            }
-        }
-        decisions.into_values().collect()
+        keys.into_iter()
+            .filter_map(|key| GoverningDecision::from_entity(graph.entities.get(key)?))
+            .collect()
     }
 }
 

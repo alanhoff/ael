@@ -829,7 +829,17 @@ mod tests {
             let message = format!(
                 "Forbidden import, re-exported at `src/index.ts:{line}` from `src/adapter.ts`."
             );
-            diagnostic(Rule::ArchForbiddenDep, Severity::Error, &message, 3)
+            let mut diag = diagnostic(Rule::ArchForbiddenDep, Severity::Error, &message, 3);
+            diag.diagnostic.detail = Some(ael_model::DiagnosticDetail::ForbiddenImport {
+                target: EntityKey::new(EntityKind::Component, "adapter"),
+                reexport: Some(ael_model::ReexportHop {
+                    file: "src/index.ts".into(),
+                    line,
+                    origin: "src/adapter.ts".into(),
+                }),
+                precedent: None,
+            });
+            diag
         };
         let mut state = HookSessionState::default();
         assert!(handle_post_tool_use(&evaluated(vec![reexport(4)]), &mut state).is_some());

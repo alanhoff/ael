@@ -55,8 +55,10 @@ impl GoverningDecision {
     }
 }
 
-/// Structured rendering metadata carried with a diagnostic but kept off the public wire.
+/// Structured diagnostic metadata serialized alongside diagnostics that carry it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum DiagnosticDetail {
     /// A modeled `arch/forbidden-dep` finding targeting a component.
     ForbiddenComponent { target: EntityKey },
@@ -79,6 +81,7 @@ pub enum DiagnosticDetail {
 
 /// Provenance of a re-export hop that carried a forbidden import to its defining file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ReexportHop {
     pub file: String,
     pub line: u64,
@@ -87,6 +90,7 @@ pub struct ReexportHop {
 
 /// Changed file and triggering concrete symbols for an invariant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InvariantTrigger {
     pub file: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -102,8 +106,7 @@ pub struct Diagnostic {
     pub message: String,
     pub entity: Option<EntityKey>,
     pub loc: Option<SourceLoc>,
-    #[serde(skip)]
-    #[cfg_attr(feature = "schema", schemars(skip))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<DiagnosticDetail>,
 }
 
@@ -154,7 +157,7 @@ impl Diagnostic {
         self
     }
 
-    /// Attach structured rendering metadata kept off the public wire.
+    /// Attach structured metadata to this diagnostic.
     #[must_use]
     pub fn with_detail(mut self, detail: DiagnosticDetail) -> Self {
         self.detail = Some(detail);

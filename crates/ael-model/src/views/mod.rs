@@ -39,7 +39,10 @@ pub use map::{
     CorpusStatus, MapComponent, MapEffectForbid, MapMatchedEntity, MapPinStatus, MapReport,
     MapRule, one_line,
 };
-pub use reports::{CheckOutcome, CheckReport, EvaluatedCheck, KnownFindings, ShowReport};
+pub use reports::{
+    CheckOutcome, CheckReport, CheckReview, EvaluatedCheck, KnownFindings, ReviewedGap,
+    ReviewedOperation, ShowReport, VerifierFanout,
+};
 
 fn reference_ids(values: &[impl ToString]) -> Vec<String> {
     values.iter().map(ToString::to_string).collect()

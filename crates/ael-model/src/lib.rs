@@ -39,8 +39,8 @@ pub use entity::{
     VerifierKind, VerifierRef, Visibility, entity_key_map,
 };
 pub use graph::{
-    ConfigGateSpec, DecisionPolicy, Edge, EdgeRel, ForbiddenOrigin, Graph, OpTransitiveClosure,
-    ParsedBound, ParsedTradeoff, ResolveEntityError,
+    ConfigGateSpec, Edge, EdgeRel, ForbiddenOrigin, Graph, OpTransitiveClosure, ParsedBound,
+    ParsedTradeoff, ResolveEntityError,
 };
 pub use pin::{
     CURRENT_PIN_SCHEME, LEGACY_PIN_SCHEME, PinScheme, Pinfile, PinnedEntity, PinnedFile,
@@ -51,9 +51,9 @@ pub use rules::FlowTraversal;
 pub use strum::VariantArray;
 pub use views::{
     AlsoInScopeDto, AnchorPinKind, AnchoredSymbolDto, BoundVerifierDto, ChangeRelation,
-    CheckOutcome, CheckPhases, CheckReport, CodeSnippet, ComponentDeps, ContextEnvelope,
-    ContextScope, ContractNoteCode, ContractNoteDto, CorpusStatus, CoverageSummary,
-    DEFAULT_HISTORY_COMMIT_LIMIT, DecisionRefDto, EditContract, EditContractBatch,
+    CheckOutcome, CheckPhases, CheckReport, CheckReview, CodeSnippet, ComponentDeps,
+    ContextEnvelope, ContextScope, ContractNoteCode, ContractNoteDto, CorpusStatus,
+    CoverageSummary, DEFAULT_HISTORY_COMMIT_LIMIT, DecisionRefDto, EditContract, EditContractBatch,
     EditContractItem, EffectForbidDto, EffectiveForbid, EntityConfigGate, EvaluatedCheck, FileKind,
     ForbidRuleDto, GitCommitSummary, GitHistoryStatus, GitRefSummary, GitRevisions, GitState,
     HistoryAssumption, HistoryBatch, HistoryBatchItem, HistoryChange, HistoryGitProvenance,
@@ -61,8 +61,8 @@ pub use views::{
     MIN_SHALLOW_COMMITS, MapComponent, MapEffectForbid, MapMatchedEntity, MapPinStatus, MapReport,
     MapRule, ObservedImportersSummaryDto, OperationContractDto, OperationFootprint, OwnerClaim,
     OwnerRef, OwnershipOutcome, PhaseState, PinState, ProvenanceCommit, ProvenanceEvent,
-    RenderedContext, ResolvedAnchor, ScopeLevel, ScopedRuleDto, ShowEntityDetail, ShowReport,
-    SymbolContractFocusDto, SymbolOwnerDto, TestFileProtectionDto, TestFileProtectionKind,
-    UnresolvedAnchor,
+    RenderedContext, ResolvedAnchor, ReviewedGap, ReviewedOperation, ScopeLevel, ScopedRuleDto,
+    ShowEntityDetail, ShowReport, SymbolContractFocusDto, SymbolOwnerDto, TestFileProtectionDto,
+    TestFileProtectionKind, UnresolvedAnchor, VerifierFanout,
 };
 pub use workspace::{Change, IndexSettings, Waiver, WaiverRule, Workspace};

@@ -188,8 +188,7 @@ impl DaemonClient {
         &self,
         body: &R,
     ) -> std::result::Result<R::Response, ClientError> {
-        let wire: R::Wire = self.post_json_rpc(R::PATH, body).await?;
-        Ok(R::from_wire(wire))
+        self.post_json_rpc(R::PATH, body).await
     }
 
     async fn post_json_with_timeout<B: Serialize, R: DeserializeOwned>(

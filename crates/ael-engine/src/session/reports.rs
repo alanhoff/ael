@@ -3,17 +3,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ael_model::{AgentDiagnostic, EntityKey, EntityKind, Rule, RuleCategory, Severity};
+use ael_model::{
+    AgentDiagnostic, DiagnosticDetail, EntityKey, EntityKind, Rule, RuleCategory, Severity,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::git::GitRev;
-use crate::review::CheckReview;
 
-/// Complete verification report returned by [`crate::Engine::check`], specialized to the
-/// engine's `--review` payload.
-pub type CheckReport = ael_model::views::CheckReport<CheckReview>;
-
-pub use ael_model::views::{CheckOutcome, EvaluatedCheck, KnownFindings, ShowReport};
+pub use ael_model::views::{CheckOutcome, CheckReport, EvaluatedCheck, KnownFindings, ShowReport};
 
 /// Configuration for constructing an [`crate::Engine`] session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +94,17 @@ impl FindingId {
             entity: diag.entity.clone(),
             file: diag.loc.as_ref().map(|loc| loc.file.clone()),
             message: match diag.rule {
-                Rule::ArchForbiddenDep => normalize_reexport_location(&diag.message),
+                Rule::ArchForbiddenDep => match &diag.detail {
+                    Some(DiagnosticDetail::ForbiddenImport {
+                        reexport: Some(hop),
+                        ..
+                    }) => diag.message.replacen(
+                        &format!("`{}:{}`", hop.file, hop.line),
+                        &format!("`{}`", hop.file),
+                        1,
+                    ),
+                    _ => diag.message.clone(),
+                },
                 Rule::BindBrokenAnchor | Rule::BindMissingVerifier => {
                     binding_guidance(diag).0.to_owned()
                 }
@@ -118,23 +125,6 @@ pub fn binding_guidance(diag: &AgentDiagnostic) -> (&str, Option<&str>) {
         return (message, Some(guidance));
     }
     (&diag.message, None)
-}
-
-/// Split a routed import into prefix, re-export file, line and suffix.
-fn split_reexport_location(message: &str) -> Option<(&str, &str, &str, &str)> {
-    const PREFIX: &str = ", re-exported at `";
-    let (before, location) = message.split_once(PREFIX)?;
-    let (file_and_line, after) = location.split_once("` from `")?;
-    let (file, line) = file_and_line.rsplit_once(':')?;
-    (!line.is_empty() && line.bytes().all(|byte| byte.is_ascii_digit()))
-        .then_some((before, file, line, after))
-}
-
-fn normalize_reexport_location(message: &str) -> String {
-    split_reexport_location(message).map_or_else(
-        || message.to_owned(),
-        |(before, file, _, after)| format!("{before}, re-exported at `{file}` from `{after}"),
-    )
 }
 
 /// Leave out the diagnostics `baseline` also has, and count them in `report.known`.

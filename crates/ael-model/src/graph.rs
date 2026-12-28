@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeFromStr, DisplayFromStr, SerializeDisplay, serde_as};
@@ -366,42 +367,9 @@ pub enum ResolveEntityError {
     },
 }
 
-/// Traversal policy for [`Graph::decisions_matching`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecisionPolicy {
-    /// Follow `key` and its owning component hierarchy; rules also collect `motivated_by`.
-    Hierarchy,
-    /// Follow `key` and its immediate owning component (`Affects` only); unowned entities fall
-    /// back to [`Self::Hierarchy`].
-    Leaf,
-    /// Follow `key`, its immediate owning component, and preserved invariants; rules also collect
-    /// `motivated_by`.
-    LeafAndPreserved,
-    /// Follow `key` and preserved invariants; `Invariant` targets also collect `motivated_by`.
-    AnchorDrift,
-}
-
-impl DecisionPolicy {
-    const fn preserves_invariants(self) -> bool {
-        matches!(self, Self::LeafAndPreserved | Self::AnchorDrift)
-    }
-
-    const fn accepts_motivated_by(self, kind: EntityKind) -> bool {
-        match self {
-            Self::Hierarchy | Self::LeafAndPreserved => matches!(
-                kind,
-                EntityKind::Invariant | EntityKind::Constraint | EntityKind::Requirement
-            ),
-            Self::Leaf => false,
-            Self::AnchorDrift => matches!(kind, EntityKind::Invariant),
-        }
-    }
-}
-
 /// Compiled in-memory semantic graph rebuilt deterministically per run.
 #[serde_as]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(from = "GraphWire")]
 pub struct Graph {
     #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
     pub entities: BTreeMap<EntityKey, Entity>,
@@ -419,52 +387,7 @@ pub struct Graph {
     pub enabled_packs: BTreeSet<PackId>,
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip)]
-    owner_globs: OwnerGlobSet,
-}
-
-#[serde_as]
-#[derive(Deserialize)]
-struct GraphWire {
-    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
-    entities: BTreeMap<EntityKey, Entity>,
-    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
-    forward: BTreeMap<EntityKey, Vec<Edge>>,
-    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
-    reverse: BTreeMap<EntityKey, Vec<Edge>>,
-    #[serde(default)]
-    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
-    impl_bindings: BTreeMap<EntityKey, MergedImplBinding>,
-    #[serde(default)]
-    #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
-    security_bindings: BTreeMap<EntityKey, MergedSecurityBinding>,
-    #[serde(default)]
-    enabled_packs: BTreeSet<PackId>,
-    diagnostics: Vec<Diagnostic>,
-}
-
-impl From<GraphWire> for Graph {
-    fn from(wire: GraphWire) -> Self {
-        let mut owner_globs = OwnerGlobSet::default();
-        for (key, merged) in &wire.impl_bindings {
-            if key.kind == EntityKind::Component {
-                for glob in merged.glob_refs() {
-                    if let Ok(compiled) = OwnerGlob::compile(&glob.pattern) {
-                        owner_globs.insert(key.clone(), compiled);
-                    }
-                }
-            }
-        }
-        Self {
-            entities: wire.entities,
-            forward: wire.forward,
-            reverse: wire.reverse,
-            impl_bindings: wire.impl_bindings,
-            security_bindings: wire.security_bindings,
-            enabled_packs: wire.enabled_packs,
-            diagnostics: wire.diagnostics,
-            owner_globs,
-        }
-    }
+    owner_globs: OnceLock<OwnerGlobSet>,
 }
 
 impl SecurityBinding {
@@ -818,7 +741,7 @@ impl Graph {
             security_bindings,
             enabled_packs,
             diagnostics: Vec::new(),
-            owner_globs,
+            owner_globs: OnceLock::from(owner_globs),
         };
 
         RuleRunner::new(&graph, &mut diagnostics).run_all();
@@ -828,8 +751,20 @@ impl Graph {
 
     /// Compiled ownership globs for every component `impl.Bind.code` glob entry.
     #[must_use]
-    pub const fn owner_globs(&self) -> &OwnerGlobSet {
-        &self.owner_globs
+    pub fn owner_globs(&self) -> &OwnerGlobSet {
+        self.owner_globs.get_or_init(|| {
+            let mut set = OwnerGlobSet::default();
+            for (key, merged) in &self.impl_bindings {
+                if key.kind == EntityKind::Component {
+                    for glob in merged.glob_refs() {
+                        if let Ok(compiled) = OwnerGlob::compile(&glob.pattern) {
+                            set.insert(key.clone(), compiled);
+                        }
+                    }
+                }
+            }
+            set
+        })
     }
 
     /// Repo-relative territory glob patterns attached to `key` via `impl.Bind.code`.
@@ -1495,105 +1430,36 @@ impl Graph {
     /// (for `Invariant`s, `Requirement`s, and `Constraint`s) decisions `motivated_by` `key`.
     #[must_use]
     pub fn decisions_for(&self, key: &EntityKey) -> Vec<GoverningDecision> {
-        self.decisions_matching(std::iter::once(key), DecisionPolicy::Hierarchy)
-    }
+        let mut scope_targets = BTreeSet::new();
+        scope_targets.insert(key.clone());
 
-    /// Return deduplicated governing `Decision`s reachable from `seeds` under `policy`.
-    #[must_use]
-    pub fn decisions_matching<'a>(
-        &'a self,
-        seeds: impl IntoIterator<Item = &'a EntityKey>,
-        policy: DecisionPolicy,
-    ) -> Vec<GoverningDecision> {
-        self.decisions_matching_with_via(seeds, policy)
+        if let Some(owner) = self.owning_component(key) {
+            scope_targets.extend(self.component_ancestors(&owner));
+        }
+
+        let mut decision_keys = BTreeSet::new();
+        for target in scope_targets {
+            for edge in self.incoming(&target) {
+                if edge.rel == EdgeRel::Affects && edge.src.kind == EntityKind::Decision {
+                    decision_keys.insert(edge.src.clone());
+                }
+            }
+        }
+
+        if matches!(
+            key.kind,
+            EntityKind::Invariant | EntityKind::Requirement | EntityKind::Constraint
+        ) {
+            for edge in self.incoming(key) {
+                if edge.rel == EdgeRel::MotivatedBy && edge.src.kind == EntityKind::Decision {
+                    decision_keys.insert(edge.src.clone());
+                }
+            }
+        }
+
+        decision_keys
             .into_iter()
-            .map(|(decision, _)| decision)
-            .collect()
-    }
-
-    pub(crate) fn decisions_matching_with_via<'a>(
-        &'a self,
-        seeds: impl IntoIterator<Item = &'a EntityKey>,
-        policy: DecisionPolicy,
-    ) -> Vec<(GoverningDecision, EntityKey)> {
-        let seed_keys: Vec<&'a EntityKey> = seeds.into_iter().collect();
-        let mut direct_targets = Vec::new();
-        let mut seen = BTreeSet::new();
-        let push_target =
-            |targets: &mut Vec<EntityKey>, seen: &mut BTreeSet<EntityKey>, key: EntityKey| {
-                if seen.insert(key.clone()) {
-                    targets.push(key);
-                }
-            };
-
-        let mut unowned_leaf_fallback = false;
-        for &seed in &seed_keys {
-            push_target(&mut direct_targets, &mut seen, seed.clone());
-            match policy {
-                DecisionPolicy::Hierarchy => {
-                    if let Some(owner) = self.owning_component(seed) {
-                        for ancestor in self.component_ancestors(&owner) {
-                            push_target(&mut direct_targets, &mut seen, ancestor);
-                        }
-                    }
-                }
-                DecisionPolicy::Leaf => {
-                    if let Some(owner) = self.owning_component(seed) {
-                        push_target(&mut direct_targets, &mut seen, owner);
-                    } else {
-                        unowned_leaf_fallback = true;
-                    }
-                }
-                DecisionPolicy::LeafAndPreserved => {
-                    if let Some(owner) = self.owning_component(seed) {
-                        push_target(&mut direct_targets, &mut seen, owner);
-                    }
-                }
-                DecisionPolicy::AnchorDrift => {}
-            }
-        }
-
-        let mut targets = direct_targets.clone();
-        if policy.preserves_invariants() {
-            for target in &direct_targets {
-                for edge in self.outgoing(target) {
-                    if edge.rel == EdgeRel::Preserves && edge.dst.kind == EntityKind::Invariant {
-                        push_target(&mut targets, &mut seen, edge.dst.clone());
-                    }
-                }
-            }
-        }
-
-        let effective_policy = if unowned_leaf_fallback {
-            DecisionPolicy::Hierarchy
-        } else {
-            policy
-        };
-        let mut matches = BTreeMap::new();
-        for target in &targets {
-            for edge in self.incoming(target) {
-                if edge.src.kind != EntityKind::Decision {
-                    continue;
-                }
-                let accepted = match edge.rel {
-                    EdgeRel::Affects => true,
-                    EdgeRel::MotivatedBy => effective_policy.accepts_motivated_by(target.kind),
-                    _ => false,
-                };
-                if accepted {
-                    matches
-                        .entry(edge.src.clone())
-                        .or_insert_with(|| target.clone());
-                }
-            }
-        }
-
-        matches
-            .into_iter()
-            .filter_map(|(key, via)| {
-                let decision = GoverningDecision::from_entity(self.entities.get(&key)?)?;
-                Some((decision, via))
-            })
+            .filter_map(|key| GoverningDecision::from_entity(self.entities.get(&key)?))
             .collect()
     }
 

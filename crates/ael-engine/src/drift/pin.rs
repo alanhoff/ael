@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use ael_ast::{LabelSpan, SignatureMode, SymbolIndex, SymbolSpan};
 use ael_model::{
-    CURRENT_PIN_SCHEME, CodeRef, DecisionPolicy, Diagnostic, Entity, EntityKey, EntityKind,
+    CURRENT_PIN_SCHEME, CodeRef, Diagnostic, EdgeRel, Entity, EntityKey, EntityKind,
     GoverningDecision, Pinfile, PinnedEntity, PinnedFile, PinnedLabel, PinnedSignature,
     PinnedSymbol, Rule, SourceLoc, SymbolRef, VerifierRef,
 };
@@ -1192,8 +1192,24 @@ impl BoundWorkspace<'_> {
     }
 
     pub(crate) fn anchor_governing_decisions(&self, entity: &EntityKey) -> Vec<GoverningDecision> {
-        self.graph()
-            .decisions_matching(std::iter::once(entity), DecisionPolicy::AnchorDrift)
+        let graph = self.graph();
+        let invariants = graph.outgoing(entity).iter().filter_map(|edge| {
+            (edge.rel == EdgeRel::Preserves && edge.dst.kind == EntityKind::Invariant)
+                .then_some(&edge.dst)
+        });
+        let keys: BTreeSet<_> = std::iter::once(entity)
+            .chain(invariants)
+            .flat_map(|key| graph.incoming(key))
+            .filter(|edge| {
+                (edge.rel == EdgeRel::Affects
+                    || (edge.rel == EdgeRel::MotivatedBy && edge.dst.kind == EntityKind::Invariant))
+                    && edge.src.kind == EntityKind::Decision
+            })
+            .map(|edge| &edge.src)
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| GoverningDecision::from_entity(graph.entities.get(key)?))
+            .collect()
     }
 }
 

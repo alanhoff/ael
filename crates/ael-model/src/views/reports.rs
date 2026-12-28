@@ -43,15 +43,49 @@ pub enum CheckOutcome {
     Evaluated(Box<EvaluatedCheck>),
 }
 
-fn default_none<T>() -> Option<T> {
-    None
+/// Compact review attached to a [`CheckReport`] when `--review` is requested.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CheckReview {
+    pub changed_files: usize,
+    pub changed_paths: Vec<String>,
+    pub affected_operations: Vec<ReviewedOperation>,
+    pub relevant_gaps: Vec<ReviewedGap>,
+    pub verifier_fanout: Vec<VerifierFanout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impact_note: Option<String>,
+}
+
+/// One operation directly affected by the changed worktree files.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReviewedOperation {
+    pub entity: String,
+    pub title: String,
+}
+
+/// One declared `impl.Gap` relevant to the touched operations or obligations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ReviewedGap {
+    pub entity: String,
+    pub reason: String,
+}
+
+/// Protected verifier fan-out for one modified verifier file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct VerifierFanout {
+    pub file: String,
+    pub whole_file: bool,
+    pub claim_count: usize,
+    pub claims: Vec<String>,
 }
 
 /// Complete verification report returned by `Engine::check`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "schema", schemars(rename = "CheckReport"))]
-pub struct CheckReport<R = ()> {
+pub struct CheckReport {
     pub strict: bool,
     #[serde(flatten)]
     pub outcome: CheckOutcome,
@@ -59,8 +93,8 @@ pub struct CheckReport<R = ()> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<KnownFindings>,
     /// Compact post-edit review, present only when `--review` was requested.
-    #[serde(default = "default_none::<R>", skip_serializing_if = "Option::is_none")]
-    pub review: Option<R>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<CheckReview>,
 }
 
 /// Diagnostics left out of a [`CheckReport`] because the base already had them.
@@ -73,7 +107,7 @@ pub struct KnownFindings {
     pub spec_errors: usize,
 }
 
-impl<R> CheckReport<R> {
+impl CheckReport {
     /// True if this report reflects a read-only `.ael/` specification violation
     /// (`CheckOutcome::ReadonlySpecBlocked` or any `spec/readonly` diagnostic).
     #[must_use]

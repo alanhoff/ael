@@ -1,6 +1,78 @@
 {
   "AgentDiagnostic": {
     "$defs": {
+      "DiagnosticDetail": {
+        "description": "Structured diagnostic metadata serialized alongside diagnostics that carry it.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "A modeled `arch/forbidden-dep` finding targeting a component.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_component",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A live forbidden import with its target component, optional re-export hop, and precedent.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_import",
+                "type": "string"
+              },
+              "precedent": {
+                "type": ["string", "null"]
+              },
+              "reexport": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReexportHop"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A `verify/rerun-required` finding with structured triggers and linked verifiers.",
+            "properties": {
+              "kind": {
+                "const": "invariant_triggers",
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "$ref": "#/$defs/InvariantTrigger"
+                },
+                "type": "array"
+              },
+              "verifiers": {
+                "items": {
+                  "$ref": "#/$defs/VerifierAnchor"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kind"],
+            "type": "object"
+          }
+        ]
+      },
       "EntityId": {
         "description": "Validated non-empty canonical entity slug (`Entity.id`).",
         "type": "string"
@@ -64,6 +136,43 @@
         "required": ["key", "title", "statement", "rationale"],
         "type": "object"
       },
+      "InvariantTrigger": {
+        "additionalProperties": false,
+        "description": "Changed file and triggering concrete symbols for an invariant.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["file"],
+        "type": "object"
+      },
+      "ReexportHop": {
+        "additionalProperties": false,
+        "description": "Provenance of a re-export hop that carried a forbidden import to its defining file.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "format": "uint64",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": ["file", "line", "origin"],
+        "type": "object"
+      },
       "Rule": {
         "description": "Typed identifier for every AEL diagnostic rule.",
         "enum": [
@@ -125,12 +234,41 @@
         },
         "required": ["file", "line"],
         "type": "object"
+      },
+      "VerifierAnchor": {
+        "additionalProperties": false,
+        "description": "Normalized summary record of a single verifier attached via `impl.Bind`.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/VerifierKind"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "target"],
+        "type": "object"
+      },
+      "VerifierKind": {
+        "description": "Typed verifier kind matching `schema/ael/impl/bind.k`.",
+        "enum": ["symbol", "label", "file"],
+        "type": "string"
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
     "description": "Decision-backed diagnostic with actionable fix and escalation guidance for agents.",
     "properties": {
+      "detail": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/DiagnosticDetail"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "doc": {
         "type": "string"
       },
@@ -836,6 +974,16 @@
         "additionalProperties": false,
         "description": "Decision-backed diagnostic with actionable fix and escalation guidance for agents.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosticDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "doc": {
             "type": "string"
           },
@@ -1042,6 +1190,16 @@
         "additionalProperties": false,
         "description": "Validation, grounding, pin, or lint diagnostic.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosticDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "entity": {
             "anyOf": [
               {
@@ -1074,6 +1232,78 @@
         },
         "required": ["severity", "rule", "message", "entity", "loc"],
         "type": "object"
+      },
+      "DiagnosticDetail": {
+        "description": "Structured diagnostic metadata serialized alongside diagnostics that carry it.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "A modeled `arch/forbidden-dep` finding targeting a component.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_component",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A live forbidden import with its target component, optional re-export hop, and precedent.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_import",
+                "type": "string"
+              },
+              "precedent": {
+                "type": ["string", "null"]
+              },
+              "reexport": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReexportHop"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A `verify/rerun-required` finding with structured triggers and linked verifiers.",
+            "properties": {
+              "kind": {
+                "const": "invariant_triggers",
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "$ref": "#/$defs/InvariantTrigger"
+                },
+                "type": "array"
+              },
+              "verifiers": {
+                "items": {
+                  "$ref": "#/$defs/VerifierAnchor"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kind"],
+            "type": "object"
+          }
+        ]
       },
       "EntityId": {
         "description": "Validated non-empty canonical entity slug (`Entity.id`).",
@@ -1138,6 +1368,23 @@
         "required": ["key", "title", "statement", "rationale"],
         "type": "object"
       },
+      "InvariantTrigger": {
+        "additionalProperties": false,
+        "description": "Changed file and triggering concrete symbols for an invariant.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["file"],
+        "type": "object"
+      },
       "KnownFindings": {
         "additionalProperties": false,
         "description": "Diagnostics left out of a [`CheckReport`] because the base already had them.",
@@ -1169,6 +1416,26 @@
         "description": "Execution state before baseline diagnostics are subtracted. Ran says nothing about success.",
         "enum": ["ran", "inapplicable", "blocked"],
         "type": "string"
+      },
+      "ReexportHop": {
+        "additionalProperties": false,
+        "description": "Provenance of a re-export hop that carried a forbidden import to its defining file.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "format": "uint64",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": ["file", "line", "origin"],
+        "type": "object"
       },
       "ReviewedGap": {
         "additionalProperties": false,
@@ -1283,6 +1550,20 @@
         "required": ["change_id", "rule", "scope", "reason"],
         "type": "object"
       },
+      "VerifierAnchor": {
+        "additionalProperties": false,
+        "description": "Normalized summary record of a single verifier attached via `impl.Bind`.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/VerifierKind"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "target"],
+        "type": "object"
+      },
       "VerifierFanout": {
         "additionalProperties": false,
         "description": "Protected verifier fan-out for one modified verifier file.",
@@ -1308,6 +1589,11 @@
         },
         "required": ["file", "whole_file", "claim_count", "claims"],
         "type": "object"
+      },
+      "VerifierKind": {
+        "description": "Typed verifier kind matching `schema/ael/impl/bind.k`.",
+        "enum": ["symbol", "label", "file"],
+        "type": "string"
       },
       "WaivedDiagnostic": {
         "additionalProperties": false,
@@ -4657,6 +4943,16 @@
         "additionalProperties": false,
         "description": "Validation, grounding, pin, or lint diagnostic.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosticDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "entity": {
             "anyOf": [
               {
@@ -4689,6 +4985,78 @@
         },
         "required": ["severity", "rule", "message", "entity", "loc"],
         "type": "object"
+      },
+      "DiagnosticDetail": {
+        "description": "Structured diagnostic metadata serialized alongside diagnostics that carry it.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "A modeled `arch/forbidden-dep` finding targeting a component.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_component",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A live forbidden import with its target component, optional re-export hop, and precedent.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_import",
+                "type": "string"
+              },
+              "precedent": {
+                "type": ["string", "null"]
+              },
+              "reexport": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReexportHop"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A `verify/rerun-required` finding with structured triggers and linked verifiers.",
+            "properties": {
+              "kind": {
+                "const": "invariant_triggers",
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "$ref": "#/$defs/InvariantTrigger"
+                },
+                "type": "array"
+              },
+              "verifiers": {
+                "items": {
+                  "$ref": "#/$defs/VerifierAnchor"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kind"],
+            "type": "object"
+          }
+        ]
       },
       "DiffTarget": {
         "description": "Right-hand comparison target for semantic diffs and drift checks.",
@@ -4906,6 +5274,23 @@
         "description": "Validated non-empty Git revision identifier (never starts with `-`).",
         "type": "string"
       },
+      "InvariantTrigger": {
+        "additionalProperties": false,
+        "description": "Changed file and triggering concrete symbols for an invariant.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["file"],
+        "type": "object"
+      },
       "PinnedChange": {
         "additionalProperties": false,
         "description": "Advisory change to a pinned signature, verifier or label surfaced in `ael diff`\n(`review required`, non-blocking).",
@@ -4979,6 +5364,26 @@
             "type": "string"
           }
         ]
+      },
+      "ReexportHop": {
+        "additionalProperties": false,
+        "description": "Provenance of a re-export hop that carried a forbidden import to its defining file.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "format": "uint64",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": ["file", "line", "origin"],
+        "type": "object"
       },
       "ReviewEntity": {
         "additionalProperties": false,
@@ -5089,6 +5494,20 @@
           }
         },
         "required": ["change_id", "rule", "scope", "reason"],
+        "type": "object"
+      },
+      "VerifierAnchor": {
+        "additionalProperties": false,
+        "description": "Normalized summary record of a single verifier attached via `impl.Bind`.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/VerifierKind"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "target"],
         "type": "object"
       },
       "VerifierKind": {
@@ -10899,6 +11318,16 @@
         "additionalProperties": false,
         "description": "Validation, grounding, pin, or lint diagnostic.",
         "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosticDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "entity": {
             "anyOf": [
               {
@@ -10931,6 +11360,78 @@
         },
         "required": ["severity", "rule", "message", "entity", "loc"],
         "type": "object"
+      },
+      "DiagnosticDetail": {
+        "description": "Structured diagnostic metadata serialized alongside diagnostics that carry it.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "A modeled `arch/forbidden-dep` finding targeting a component.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_component",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A live forbidden import with its target component, optional re-export hop, and precedent.",
+            "properties": {
+              "kind": {
+                "const": "forbidden_import",
+                "type": "string"
+              },
+              "precedent": {
+                "type": ["string", "null"]
+              },
+              "reexport": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReexportHop"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/EntityKey"
+              }
+            },
+            "required": ["kind", "target"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A `verify/rerun-required` finding with structured triggers and linked verifiers.",
+            "properties": {
+              "kind": {
+                "const": "invariant_triggers",
+                "type": "string"
+              },
+              "triggers": {
+                "items": {
+                  "$ref": "#/$defs/InvariantTrigger"
+                },
+                "type": "array"
+              },
+              "verifiers": {
+                "items": {
+                  "$ref": "#/$defs/VerifierAnchor"
+                },
+                "type": "array"
+              }
+            },
+            "required": ["kind"],
+            "type": "object"
+          }
+        ]
       },
       "DiffReport": {
         "additionalProperties": false,
@@ -11253,6 +11754,23 @@
         "description": "Validated non-empty Git revision identifier (never starts with `-`).",
         "type": "string"
       },
+      "InvariantTrigger": {
+        "additionalProperties": false,
+        "description": "Changed file and triggering concrete symbols for an invariant.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["file"],
+        "type": "object"
+      },
       "PinnedChange": {
         "additionalProperties": false,
         "description": "Advisory change to a pinned signature, verifier or label surfaced in `ael diff`\n(`review required`, non-blocking).",
@@ -11326,6 +11844,26 @@
             "type": "string"
           }
         ]
+      },
+      "ReexportHop": {
+        "additionalProperties": false,
+        "description": "Provenance of a re-export hop that carried a forbidden import to its defining file.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "format": "uint64",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": ["file", "line", "origin"],
+        "type": "object"
       },
       "ReviewEntity": {
         "additionalProperties": false,
@@ -11436,6 +11974,20 @@
           }
         },
         "required": ["change_id", "rule", "scope", "reason"],
+        "type": "object"
+      },
+      "VerifierAnchor": {
+        "additionalProperties": false,
+        "description": "Normalized summary record of a single verifier attached via `impl.Bind`.",
+        "properties": {
+          "kind": {
+            "$ref": "#/$defs/VerifierKind"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": ["kind", "target"],
         "type": "object"
       },
       "VerifierKind": {

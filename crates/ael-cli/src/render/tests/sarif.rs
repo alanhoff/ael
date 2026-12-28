@@ -141,8 +141,20 @@ impl.Bind(ref.component("adapter")) { code = [impl.glob("src/adapter.ts")] }
     let uri = &r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"];
     assert_eq!(uri, "src/file%20%23%C3%A9%25.ts");
     let [first, moved] = [3, 9].map(|line| {
-        let msg = format!("`middleware` imports `adapter`, re-exported at `src/index.ts:{line}` from `src/adapter.ts`");
-        let d = Diagnostic::new(ArchForbiddenDep, msg);
+        let msg = format!(
+            "`middleware` imports `adapter`, re-exported at `src/index.ts:{line}` from `src/adapter.ts`"
+        );
+        let d = Diagnostic::new(ArchForbiddenDep, msg).with_detail(
+            ael_model::DiagnosticDetail::ForbiddenImport {
+                target: ael_model::EntityKey::new(ael_model::EntityKind::Component, "adapter"),
+                reexport: Some(ael_model::ReexportHop {
+                    file: "src/index.ts".into(),
+                    line,
+                    origin: "src/adapter.ts".into(),
+                }),
+                precedent: None,
+            },
+        );
         let r = result(d, Some(FILE.into()), line);
         r["partialFingerprints"][HASH].clone()
     });
