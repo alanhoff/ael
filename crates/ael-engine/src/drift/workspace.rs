@@ -11,13 +11,12 @@ use ael_ast::model::{ImportResolution, TypeOnlyOrigin};
 use ael_ast::resolve::LookupMode;
 use ael_ast::{IgnoreFilter, NamedImport, Role, SymbolIndex, SymbolSpan};
 use ael_model::{
-    Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin,
+    DecisionPolicy, Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin,
     GoverningDecision, Graph, Pinfile, ReexportHop, Rule, Severity, SourceLoc,
 };
 use anyhow::Result;
 
 use crate::bound::{BoundWorkspace, CleanSources, ImportComponentHit, ImportPrecedence};
-use crate::drift::anchors::governing_decision;
 use crate::drift::git_drift::RevisionPins;
 use crate::drift::pin::{PinnedCoverage, SignatureGroups};
 use crate::drift::pipeline::ChangeEvidence;
@@ -332,38 +331,26 @@ impl ForbiddenBoundary {
             .iter()
             .map(ael_model::ForbidRule::key)
             .collect();
-        let mut keys: BTreeSet<_> = per
-            .iter()
-            .flat_map(|target| graph.incoming(target))
-            .filter(|edge| {
-                matches!(edge.rel, EdgeRel::Affects | EdgeRel::MotivatedBy)
-                    && edge.src.kind == EntityKind::Decision
-            })
-            .map(|edge| &edge.src)
-            .chain(per.iter().filter(|key| key.kind == EntityKind::Decision))
-            .collect();
         if per.is_empty() {
             // A bare forbid has no cited policy. A decision governing its declared target
             // can explain the boundary when the decision is itself motivated by a constraint.
-            keys.extend(
-                graph
-                    .incoming(&self.origin.entry.key())
-                    .iter()
-                    .filter(|edge| {
-                        edge.rel == EdgeRel::Affects && edge.src.kind == EntityKind::Decision
-                    })
-                    .filter(|edge| {
-                        graph.outgoing(&edge.src).iter().any(|motivation| {
-                            motivation.rel == EdgeRel::MotivatedBy
-                                && motivation.dst.kind == EntityKind::Constraint
+            let target = self.origin.entry.key();
+            return graph
+                .decisions_matching(std::iter::once(&target), DecisionPolicy::AnchorDrift)
+                .into_iter()
+                .filter(|decision| {
+                    let outgoing = graph.outgoing(&decision.key);
+                    outgoing
+                        .iter()
+                        .any(|edge| edge.rel == EdgeRel::Affects && edge.dst == target)
+                        && outgoing.iter().any(|edge| {
+                            edge.rel == EdgeRel::MotivatedBy
+                                && edge.dst.kind == EntityKind::Constraint
                         })
-                    })
-                    .map(|edge| &edge.src),
-            );
+                })
+                .collect();
         }
-        keys.into_iter()
-            .filter_map(|key| governing_decision(graph, key))
-            .collect()
+        graph.decisions_matching(per.iter(), DecisionPolicy::AnchorDrift)
     }
 }
 

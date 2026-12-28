@@ -39,8 +39,8 @@ pub use entity::{
     VerifierKind, VerifierRef, Visibility, entity_key_map,
 };
 pub use graph::{
-    ConfigGateSpec, Edge, EdgeRel, ForbiddenOrigin, Graph, OpTransitiveClosure, ParsedBound,
-    ParsedTradeoff, ResolveEntityError,
+    ConfigGateSpec, DecisionPolicy, Edge, EdgeRel, ForbiddenOrigin, Graph, OpTransitiveClosure,
+    ParsedBound, ParsedTradeoff, ResolveEntityError,
 };
 pub use pin::{
     CURRENT_PIN_SCHEME, LEGACY_PIN_SCHEME, PinScheme, Pinfile, PinnedEntity, PinnedFile,

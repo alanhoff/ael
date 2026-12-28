@@ -9,11 +9,12 @@ use std::sync::{Arc, OnceLock};
 
 use ael_ast::model::{ExternalImport, ImportResolution, ResolvedExternalImport, TypeOnlyOrigin};
 use ael_ast::{
-    ByteSpan, CompiledGlobSet, IgnoreFilter, ImportFlags, LabelSpan, RepoFiles, RepoPath,
-    ResolvedImportTarget, SymbolIndex, SymbolSpan, glob_specificity, normalize_repo_path,
+    ByteSpan, IgnoreFilter, ImportFlags, LabelSpan, RepoFiles, RepoPath, ResolvedImportTarget,
+    SymbolIndex, SymbolSpan, normalize_repo_path,
 };
 #[cfg(any(test, feature = "testkit"))]
 use ael_model::EdgeRel;
+use ael_model::paths::OwnerGlobSet;
 use ael_model::views::contract::{CodeLabelDto, FileBindings, SymbolBindings};
 use ael_model::{CodeRef, Entity, EntityKey, EntityKind, Graph, Pinfile, SymbolRef, VerifierRef};
 
@@ -183,7 +184,7 @@ fn insert_scope(map: &mut BTreeMap<EntityKey, usize>, key: EntityKey, spec: usiz
 /// those paths only need to resolve the concrete symbol anchors again.
 #[derive(Debug, Clone)]
 pub(crate) struct ComponentOwnership {
-    globs: Vec<(EntityKey, usize, CompiledGlobSet)>,
+    owner_globs: OwnerGlobSet,
     scopes: BTreeMap<String, BTreeMap<EntityKey, usize>>,
     /// Normalized paths explicitly claimed through a component's `impl.file(...)`.
     file_claims: BTreeMap<String, BTreeSet<EntityKey>>,
@@ -201,18 +202,11 @@ impl ComponentOwnership {
             .keys()
             .filter(|key| key.kind == EntityKind::Component)
             .collect();
-        let globs: Vec<_> = components
-            .iter()
-            .flat_map(|&key| {
-                graph.owned_globs(key).into_iter().map(move |pattern| {
-                    (
-                        key.clone(),
-                        glob_specificity(pattern),
-                        CompiledGlobSet::compile(&[pattern.to_owned()]),
-                    )
-                })
-            })
-            .collect();
+        let owner_globs = graph.owner_globs().clone();
+        let parsed_files: Vec<&str> = index.parsed_files().collect();
+        let all_globs_match = owner_globs
+            .globs()
+            .all(|(_, glob)| parsed_files.iter().any(|file| glob.is_match(file)));
         let declares_ownership: BTreeSet<EntityKey> = components
             .iter()
             .filter(|&&key| {
@@ -238,41 +232,35 @@ impl ComponentOwnership {
             }
         }
 
-        let mut matched = vec![false; globs.len()];
         let mut scopes = BTreeMap::new();
-        for file in index.parsed_files() {
+        for file in &parsed_files {
             let mut owners = BTreeMap::new();
-            for (position, (key, specificity, glob)) in globs.iter().enumerate() {
-                if glob.is_match(file) {
-                    matched[position] = true;
-                    direct_files
-                        .entry(key.clone())
-                        .or_default()
-                        .insert(file.to_owned());
-                    insert_scope(&mut owners, key.clone(), *specificity);
-                }
+            for (key, specificity) in owner_globs.matching_specificity(file) {
+                direct_files
+                    .entry(key.clone())
+                    .or_default()
+                    .insert((*file).to_owned());
+                insert_scope(&mut owners, key.clone(), specificity);
             }
-            scopes.insert(file.to_owned(), owners);
+            scopes.insert((*file).to_owned(), owners);
         }
 
         Self {
-            globs,
+            owner_globs,
             scopes,
             file_claims,
             direct_files,
             declares_ownership,
-            all_globs_match: matched.into_iter().all(|matched| matched),
+            all_globs_match,
         }
     }
 
     fn glob_scopes(&self, path: &str) -> BTreeMap<EntityKey, usize> {
-        let mut scopes = BTreeMap::new();
-        for (key, specificity, glob) in &self.globs {
-            if glob.is_match(path) {
-                insert_scope(&mut scopes, key.clone(), *specificity);
-            }
-        }
-        scopes
+        self.owner_globs
+            .matching_specificity(path)
+            .into_iter()
+            .map(|(key, specificity)| (key.clone(), specificity))
+            .collect()
     }
 
     fn direct_files(&self, key: &EntityKey) -> &BTreeSet<String> {

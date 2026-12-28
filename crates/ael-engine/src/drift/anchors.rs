@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use ael_ast::{LabelSpan, normalize_repo_path};
 use ael_model::{
-    CodeRef, Diagnostic, EdgeRel, EntityKey, EntityKind, GoverningDecision, Graph, Rule, SymbolRef,
-    VerifierRef,
+    CodeRef, DecisionPolicy, Diagnostic, EdgeRel, EntityKey, EntityKind, GoverningDecision, Graph,
+    Rule, SymbolRef, VerifierRef,
 };
 
 use crate::anchor_recipe::{AnchorScope, file_recipe, near_labels, recipe_guidance};
@@ -62,27 +62,12 @@ pub(crate) fn is_missing_repo_file(bound: &BoundWorkspace<'_>, path: &str) -> bo
     !SpecDir::is_safe_relative_path(norm.as_ref()) || !bound.repo_files().contains(norm.as_ref())
 }
 
-pub(crate) fn governing_decision(graph: &Graph, key: &EntityKey) -> Option<GoverningDecision> {
-    GoverningDecision::from_entity(graph.entities.get(key)?)
-}
-
 impl BoundWorkspace<'_> {
     /// Decisions governing an entity or its immediate owning component.
     #[must_use]
     pub fn scoped_governing_decisions(&self, entity: &EntityKey) -> Vec<GoverningDecision> {
-        let graph = self.graph();
-        let Some(owner) = self.component(entity) else {
-            return graph.decisions_for(entity);
-        };
-        let keys: BTreeSet<_> = [entity, owner]
-            .into_iter()
-            .flat_map(|key| graph.incoming(key))
-            .filter(|edge| edge.rel == EdgeRel::Affects && edge.src.kind == EntityKind::Decision)
-            .map(|edge| &edge.src)
-            .collect();
-        keys.into_iter()
-            .filter_map(|key| governing_decision(graph, key))
-            .collect()
+        self.graph()
+            .decisions_matching(std::iter::once(entity), DecisionPolicy::LeafAndPreserved)
     }
 
     /// Verify component ownership globs, scoped code anchors, and typed `impl.Bind.verifiers`

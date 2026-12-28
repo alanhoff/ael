@@ -7,7 +7,7 @@ use super::{
     ScopedRuleDto, UnverifiedGap, reference_ids,
 };
 use crate::entity::{EntityBody, EntityKey, EntityKind};
-use crate::graph::{EdgeRel, Graph};
+use crate::graph::{DecisionPolicy, EdgeRel, Graph};
 use crate::views::history::HistoryAssumption;
 
 fn applicable_rules<'a>(graph: &'a Graph, via: &EntityKey) -> impl Iterator<Item = &'a EntityKey> {
@@ -151,32 +151,18 @@ impl<'a> ScopedRules<'a> {
     /// Show each governing decision once. Prefer its direct owner over a motivating invariant.
     #[must_use]
     pub fn decisions(&self, graph: &Graph, primary: &BTreeSet<&EntityKey>) -> Vec<DecisionRefDto> {
-        let affects = primary
+        let seeds = primary
             .iter()
-            .flat_map(|key| graph.incoming(key))
-            .filter(|edge| edge.rel == EdgeRel::Affects);
-        let motivated = self
-            .invariants
-            .keys()
-            .flat_map(|key| graph.incoming(key))
-            .filter(|edge| edge.rel == EdgeRel::MotivatedBy);
-        let mut decisions = BTreeMap::new();
-        for edge in affects
-            .chain(motivated)
-            .filter(|edge| edge.src.kind == EntityKind::Decision)
-        {
-            decisions.entry(&edge.src).or_insert(&edge.dst);
-        }
-        decisions
+            .copied()
+            .chain(self.invariants.keys().copied());
+        graph
+            .decisions_matching_with_via(seeds, DecisionPolicy::LeafAndPreserved)
             .into_iter()
-            .map(|(decision, via)| {
-                let entity = graph.entities.get(decision);
-                DecisionRefDto {
-                    entity: decision.to_string(),
-                    via: via.to_string(),
-                    title: entity.map(|e| e.title.clone()),
-                    statement: entity.map(|e| e.statement.clone()),
-                }
+            .map(|(decision, via)| DecisionRefDto {
+                entity: decision.key.to_string(),
+                via: via.to_string(),
+                title: Some(decision.title),
+                statement: Some(decision.statement),
             })
             .collect()
     }
@@ -399,5 +385,42 @@ mod tests {
         check(&[&leaf], &[&leaf], &[&root, &left]);
         check(&[&left, &right], &[&left, &right], &[&root]);
         check(&[], &[], &[]);
+    }
+
+    #[test]
+    fn scoped_rule_decisions_include_decisions_affecting_scoped_invariants() {
+        let component = EntityKind::Component;
+        let graph = Graph::build(
+            vec![
+                make_entity(component, "core", json!({})),
+                make_entity(
+                    EntityKind::Invariant,
+                    "safe",
+                    json!({
+                        "category": "safety",
+                        "statement": "Stay safe.",
+                        "scope": [{"kind": "component", "id": "core"}]
+                    }),
+                ),
+                make_entity(
+                    EntityKind::Decision,
+                    "guard",
+                    json!({
+                        "statement": "Guard the invariant.",
+                        "rationale": "Prevent regressions.",
+                        "affects": [{"kind": "invariant", "id": "safe"}]
+                    }),
+                ),
+            ],
+            vec![],
+        );
+        let core = EntityKey::new(component, "core");
+        let primary = BTreeSet::from([&core]);
+        let ancestors = BTreeSet::new();
+        let rules = ScopedRules::for_file(&graph, &BTreeSet::new(), &[], &primary, &ancestors);
+        let decisions = rules.decisions(&graph, &primary);
+        assert_eq!(decisions.len(), 1, "{decisions:?}");
+        assert_eq!(decisions[0].entity, "decision.guard");
+        assert_eq!(decisions[0].via, "invariant.safe");
     }
 }

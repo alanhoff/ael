@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::target::{PathState, lexical_path, resolve_workspace_path};
-use ael_ast::{
-    IgnoreFilter, Role, SymbolSpan, dir_of, glob_matches, glob_specificity, normalize_repo_path,
-};
+use ael_ast::{IgnoreFilter, Role, SymbolSpan, dir_of, glob_specificity, normalize_repo_path};
 use ael_model::views::context::ForbiddenOrigins;
 pub use ael_model::views::contract::OwnershipOutcome;
 use ael_model::views::contract::{
@@ -635,10 +633,8 @@ impl<'b, 'a> ContractWorkspace<'b, 'a> {
     fn matching_glob(&self, owner: &EntityKey, file: &str) -> Option<&'a str> {
         self.bound
             .graph()
-            .owned_globs(owner)
-            .into_iter()
-            .filter(|glob| glob_matches(glob, file))
-            .max_by_key(|glob| glob_specificity(glob))
+            .owner_globs()
+            .matching_pattern(owner, file)
     }
 
     fn directory_owner_globs(&self, directory: &str) -> BTreeMap<&'a EntityKey, Option<&'a str>> {

@@ -9,6 +9,7 @@ use ael_model::{
     CodeRef, ContractNoteCode, Entity, FileRef, GlobRef, ImplBinding, OwnerClaim, OwnershipOutcome,
     Rule, SymbolRef,
 };
+use ael_testkit::{TestRepo, kcl};
 use serde_json::json;
 
 use crate::index_config::contracts;
@@ -614,4 +615,32 @@ impl.Bind(ref.component("cli")) { code = [impl.file("src/cli.ts")] }
     );
     repo.write("src/special.ts", "export const special = 1;");
     assert!(!message().contains("component.core"));
+}
+
+#[test]
+fn malformed_ownership_glob_emits_invalid_bind_with_spec_source_loc() {
+    let repo = TestRepo::non_git();
+    repo.with_kcl_mod("ownership/malformed_glob", &[])
+        .spec(
+            "system.k",
+            &kcl(
+                r#"ael.Component("core") { title = "Core", statement = "Core." }
+impl.Bind(ref.component("core")) {
+    code = [impl.glob("src/[")]
+}
+"#,
+            ),
+        )
+        .write("src/lib.rs", "export const core = 1;\n");
+    let mut engine = open_engine(&repo);
+    let report = engine.check(&accepted_opts()).unwrap();
+    let diag = report
+        .diagnostics()
+        .iter()
+        .find(|diag| diag.rule == Rule::SpecInvalidBind)
+        .unwrap_or_else(|| panic!("missing spec/invalid-bind: {report:?}"));
+    assert!(diag.message.contains("src/["), "{}", diag.message);
+    let loc = diag.loc.as_ref().expect("malformed glob source location");
+    assert_eq!(loc.file.to_string_lossy(), ".ael/system.k");
+    assert_eq!(loc.line, 6);
 }

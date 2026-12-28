@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::{GoverningDecision, SourceLoc};
 use crate::entity::{AssumptionStatus, Entity, EntityKey, EntityKind};
-use crate::graph::{EdgeRel, ParsedBound, ParsedTradeoff};
+use crate::graph::{DecisionPolicy, EdgeRel, ParsedBound, ParsedTradeoff};
 use crate::views::contract::ItemError;
 use crate::workspace::Workspace;
 
@@ -259,50 +259,10 @@ impl HistoryScope<'_> {
     }
 
     fn governing_decisions(&self) -> Vec<GoverningDecision> {
-        let graph = &self.workspace.graph;
-        let direct_targets: BTreeSet<_> = self.targets().collect();
-        let mut preserved_invariants = BTreeSet::new();
-        for target in &direct_targets {
-            for edge in graph.outgoing(target) {
-                if edge.rel == EdgeRel::Preserves && edge.dst.kind == EntityKind::Invariant {
-                    preserved_invariants.insert(&edge.dst);
-                }
-            }
-        }
-
-        let mut decision_keys = BTreeSet::new();
-        for target in &direct_targets {
-            for edge in graph.incoming(target) {
-                if edge.src.kind != EntityKind::Decision {
-                    continue;
-                }
-                let matches_direct = edge.rel == EdgeRel::Affects
-                    || (edge.rel == EdgeRel::MotivatedBy
-                        && matches!(
-                            target.kind,
-                            EntityKind::Invariant
-                                | EntityKind::Constraint
-                                | EntityKind::Requirement
-                        ));
-                if matches_direct {
-                    decision_keys.insert(&edge.src);
-                }
-            }
-        }
-        for inv in preserved_invariants {
-            for edge in graph.incoming(inv) {
-                if edge.src.kind == EntityKind::Decision
-                    && matches!(edge.rel, EdgeRel::Affects | EdgeRel::MotivatedBy)
-                {
-                    decision_keys.insert(&edge.src);
-                }
-            }
-        }
-
-        decision_keys
-            .into_iter()
-            .filter_map(|key| GoverningDecision::from_entity(graph.entities.get(key)?))
-            .collect()
+        self.workspace.graph.decisions_matching(
+            std::iter::once(self.subject),
+            DecisionPolicy::LeafAndPreserved,
+        )
     }
 
     fn assumptions(&self, decisions: &[GoverningDecision]) -> Vec<HistoryAssumption> {
