@@ -30,7 +30,7 @@ pub struct EvaluatedCheck {
     pub total_verifiers: usize,
 }
 
-/// Mutually exclusive outcome of [`crate::Engine::check`].
+/// Mutually exclusive outcome of `Engine::check`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -43,7 +43,7 @@ pub enum CheckOutcome {
     Evaluated(Box<EvaluatedCheck>),
 }
 
-/// Complete verification report returned by [`crate::Engine::check`].
+/// Complete verification report returned by `Engine::check`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "CheckReport"))]
@@ -151,7 +151,7 @@ impl<R> CheckReport<R> {
     }
 }
 
-/// Structured output returned by [`crate::Engine::show`].
+/// Structured output returned by `Engine::show`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "view", rename_all = "snake_case")]
