@@ -10,7 +10,7 @@ use ael_model::views::context::ContextNeighborhood;
 use ael_model::{Effect, EntityKey, EntityKind, Graph, OpTransitiveClosure};
 
 use crate::bound::{AnchorResolution, BoundWorkspace};
-use crate::context::{ContextBuilder, ContextEnvelope};
+use crate::context::{BuiltContext, ContextBuilder};
 use crate::target::TargetSpec;
 
 impl ContextBuilder<'_> {
@@ -84,7 +84,7 @@ impl ContextBuilder<'_> {
         &self,
         queries: &[String],
         explicit_scope: Option<ContextScope>,
-    ) -> (BTreeSet<EntityKey>, ContextEnvelope) {
+    ) -> (BTreeSet<EntityKey>, BuiltContext) {
         let graph = self.bound.graph();
         let root_keys: BTreeSet<_> = queries
             .iter()
@@ -126,8 +126,8 @@ impl ContextBuilder<'_> {
         let enforced_flow_forbids: BTreeMap<EntityKey, Vec<Effect>> =
             enforced_flow_forbids(graph, &locus_ops, &mut neighborhood.closures);
 
-        let envelope = ContextEnvelope {
-            inner,
+        let envelope = BuiltContext {
+            envelope: inner,
             root_edges,
             full_neighbor_count,
             direct_invariants,

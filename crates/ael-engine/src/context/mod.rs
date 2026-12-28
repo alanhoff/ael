@@ -6,10 +6,9 @@ mod expand;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use ael_model::views::{
-    AnchorPinKind, CodeSnippet, ContextScope, ResolvedAnchor, UnresolvedAnchor,
+    AnchorPinKind, CodeSnippet, ContextEnvelope, ContextScope, ResolvedAnchor, UnresolvedAnchor,
 };
 use ael_model::{Effect, EntityKey, Pinfile};
-use serde::{Deserialize, Serialize};
 
 use crate::bound::BoundWorkspace;
 
@@ -36,42 +35,33 @@ pub struct ContextOptions {
     pub scope: ContextScope,
 }
 
-/// Deterministic context envelope tailored for an engineering target.
-///
-/// Wraps [`ael_model::views::ContextEnvelope`] transparently on the wire while carrying metadata
-/// for native rendering.
-#[derive(
-    Debug,
-    Clone,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
-    derive_more::Deref,
-    derive_more::DerefMut,
-)]
-// Keep the description in the published JSON schema stable.
-#[schemars(
-    description = "Deterministic, self-renderable context envelope tailored for an engineering target.\n\nWraps [`ael_model::views::ContextEnvelope`] transparently on the wire while carrying internal\nrendering metadata used by `ael-engine`."
-)]
-pub struct ContextEnvelope {
-    #[serde(flatten)]
-    #[deref]
-    #[deref_mut]
-    pub inner: ael_model::views::ContextEnvelope,
+/// Engine context projection with non-serialized CLI rendering metadata.
+#[derive(Debug, Clone)]
+pub struct BuiltContext {
+    pub envelope: ael_model::views::ContextEnvelope,
     /// Edges excluded from semantic expansion still matter for direct navigation.
-    #[serde(skip)]
     pub root_edges: Vec<ael_model::Edge>,
-    #[serde(skip)]
     pub full_neighbor_count: usize,
-    #[serde(skip)]
     pub(crate) direct_invariants: BTreeSet<EntityKey>,
-    #[serde(skip)]
     pub(crate) entity_distance: BTreeMap<EntityKey, u8>,
-    #[serde(skip)]
     pub(crate) enforced_flow_forbids: BTreeMap<EntityKey, Vec<Effect>>,
 }
 
-impl ContextEnvelope {
+impl std::ops::Deref for BuiltContext {
+    type Target = ael_model::views::ContextEnvelope;
+
+    fn deref(&self) -> &Self::Target {
+        &self.envelope
+    }
+}
+
+impl std::ops::DerefMut for BuiltContext {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.envelope
+    }
+}
+
+impl BuiltContext {
     /// Direct obligations take precedence over transitive ones in Markdown.
     pub fn direct_invariants(&self) -> &BTreeSet<EntityKey> {
         &self.direct_invariants
@@ -126,7 +116,7 @@ impl<'a> ContextBuilder<'a> {
     /// Build a deterministic 2-hop context envelope with live code coordinates, optional inline
     /// snippets, transitive operation footprints and active config gates.
     #[must_use]
-    pub fn build(self, queries: &[String]) -> ContextEnvelope {
+    pub fn build(self, queries: &[String]) -> BuiltContext {
         let scope = self.options.scope;
         self.build_with_scope(queries, Some(scope))
     }
@@ -138,7 +128,7 @@ impl<'a> ContextBuilder<'a> {
         self,
         queries: &[String],
         explicit_scope: Option<ContextScope>,
-    ) -> ContextEnvelope {
+    ) -> BuiltContext {
         let (root_keys, mut envelope) = self.expand_neighborhood(queries, explicit_scope);
         let (resolved_anchors, unresolved_anchors) = self.resolve_anchors(&envelope.entities);
         let snippets = match self.options.snippets {

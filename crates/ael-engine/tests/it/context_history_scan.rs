@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use ael_engine::{
-    BoundWorkspace, ContextBuilder, ContextEnvelope, ContextOptions, ContextScope, RepoScan,
+    BoundWorkspace, BuiltContext, ContextBuilder, ContextOptions, ContextScope, RepoScan,
     SnippetOptions, UnresolvedAnchor, init_workspace_with_auto_ignores,
 };
 use ael_model::{
@@ -20,7 +20,7 @@ fn key(kind: EntityKind, id: &str) -> EntityKey {
 }
 
 /// Entity keys present in a built envelope, for set-membership assertions.
-fn present(env: &ContextEnvelope) -> BTreeSet<EntityKey> {
+fn present(env: &BuiltContext) -> BTreeSet<EntityKey> {
     env.entities.iter().map(|e| e.key.clone()).collect()
 }
 
@@ -28,17 +28,17 @@ fn build_context(
     bound: &BoundWorkspace<'_>,
     queries: &[String],
     options: &ContextOptions,
-) -> ContextEnvelope {
+) -> BuiltContext {
     ContextBuilder::new(bound, *options).build(queries)
 }
 
 /// Build the envelope for one query with default options.
-fn ctx(bound: &BoundWorkspace<'_>, query: &str) -> ContextEnvelope {
+fn ctx(bound: &BoundWorkspace<'_>, query: &str) -> BuiltContext {
     ctx_with(bound, query, ContextOptions::default())
 }
 
 /// Build the envelope for one query with explicit snippet and scope options.
-fn ctx_with(bound: &BoundWorkspace<'_>, query: &str, options: ContextOptions) -> ContextEnvelope {
+fn ctx_with(bound: &BoundWorkspace<'_>, query: &str, options: ContextOptions) -> BuiltContext {
     build_context(bound, &[query.to_owned()], &options)
 }
 
@@ -877,7 +877,7 @@ fn scan_leaves_generated_go_symbols_out_of_counts_and_lists_but_indexes_them() {
 
 #[test]
 fn contract_batches_preserve_shared_owner_rules_and_refresh_between_requests() {
-    use ael_engine::{EditContract, EditContractBatch, EditContractItem};
+    use ael_engine::{ContractWorkspace, EditContractItem};
 
     let repo = TestRepo::non_git();
     let mut paths = Vec::new();
@@ -924,7 +924,7 @@ fn contract_batches_preserve_shared_owner_rules_and_refresh_between_requests() {
         let graph = make_graph(reason);
         let bound = BoundWorkspace::new(repo.root(), &graph, &index);
         let batch =
-            EditContractBatch::for_paths(&bound, None, &paths, ael_model::CorpusStatus::Complete);
+            ContractWorkspace::for_paths(&bound, None, &paths, ael_model::CorpusStatus::Complete);
         assert_eq!(
             batch.items.len(),
             paths.len() - 1,
@@ -934,7 +934,7 @@ fn contract_batches_preserve_shared_owner_rules_and_refresh_between_requests() {
             let EditContractItem::Ok { file, contract } = item else {
                 panic!("{item:?}")
             };
-            let single = EditContract::for_path(&bound, None, file).unwrap();
+            let single = ContractWorkspace::for_path(&bound, None, file).unwrap();
             assert_eq!(
                 serde_json::to_value(contract).unwrap(),
                 serde_json::to_value(single).unwrap()

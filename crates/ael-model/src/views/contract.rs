@@ -26,7 +26,6 @@ pub struct EditContractBatch {
     pub items: Vec<EditContractItem>,
 }
 
-/// Single item in an [`EditContractBatch`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -121,6 +120,12 @@ pub enum OwnershipOutcome {
 /// Local obligations for a repository file or directory.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(
+        description = "Local obligations for a repository file or directory.\n\nWraps [`ael_model::views::EditContract`] transparently on the wire while adding workspace\nprojection."
+    )
+)]
 pub struct EditContract {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requirements: Vec<ScopedRuleDto>,

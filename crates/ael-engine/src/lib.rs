@@ -77,10 +77,10 @@ pub use crate::anchor_recipe::{
 };
 pub use crate::bound::{AnchorResolution, BoundWorkspace, ImportPrecedence};
 pub use crate::context::{
-    AnchorPinKind, ContextBuilder, ContextEnvelope, ContextOptions, ContextScope, SnippetOptions,
-    UnresolvedAnchor,
+    AnchorPinKind, BuiltContext, ContextBuilder, ContextEnvelope, ContextOptions, ContextScope,
+    SnippetOptions, UnresolvedAnchor,
 };
-pub use crate::contract::{EditContract, EditContractBatch, EditContractItem};
+pub use crate::contract::{ContractWorkspace, EditContract, EditContractBatch, EditContractItem};
 pub use crate::diff::{
     BreakingChange, ContractTextChange, DiffReport, EntityChange, FieldChange, GraphDiff,
 };
@@ -95,7 +95,7 @@ pub use crate::git::{
 pub use crate::graph_metrics::EdgePrecision;
 pub use crate::history::{
     DEFAULT_HISTORY_COMMIT_LIMIT, HistoryBatch, HistoryBatchItem, HistoryGitProvenance,
-    HistoryReport, ProvenanceEvent,
+    HistoryReport, ProvenanceEvent, build_history_report,
 };
 #[cfg(any(test, feature = "testkit"))]
 pub use crate::ignore::collect_auto_ignores;
@@ -127,7 +127,7 @@ pub use crate::scan::{
 pub use crate::session::{
     CheckOptions, CheckOutcome, CheckReport, Engine, EngineConfig, EvaluatedCheck, FindingId,
     KnownFindings, PinReport, SharedEngineCache, ShowEntityDetail, ShowQuery, ShowReport,
-    SourceSlice, binding_guidance, split_reexport_location,
+    SourceSlice, binding_guidance, retain_new_diagnostics, split_reexport_location,
 };
 pub use crate::spec_fs::{PINS_REL_PATH, SpecDir};
 pub use crate::vet::{

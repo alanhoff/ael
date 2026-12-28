@@ -500,6 +500,12 @@ pub struct EffectiveForbid {
 /// Deterministic, self-renderable context envelope tailored for an engineering target.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "schema",
+    schemars(
+        description = "Deterministic, self-renderable context envelope tailored for an engineering target.\n\nWraps [`ael_model::views::ContextEnvelope`] transparently on the wire while carrying internal\nrendering metadata used by `ael-engine`."
+    )
+)]
 pub struct ContextEnvelope {
     pub roots: Vec<EntityKey>,
     pub entities: Vec<Entity>,

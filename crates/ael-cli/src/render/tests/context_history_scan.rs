@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use ael_engine::{
-    AnchorPinKind, BoundWorkspace, ContextEnvelope, ContextOptions, ContextScope,
-    DEFAULT_HISTORY_COMMIT_LIMIT, Engine, EngineConfig, HistoryGitProvenance, HistoryReport,
-    ProvenanceEvent, RepoScan, ScanOptions, ShowEntityDetail, ShowReport, SnippetOptions,
+    AnchorPinKind, BoundWorkspace, BuiltContext, ContextOptions, ContextScope,
+    DEFAULT_HISTORY_COMMIT_LIMIT, Engine, EngineConfig, HistoryGitProvenance, ProvenanceEvent,
+    RepoScan, ScanOptions, ShowEntityDetail, ShowReport, SnippetOptions, build_history_report,
 };
 use ael_model::{
     Confidentiality, DataIntegrity, EntityKey, EntityKind, Graph, InvariantRef, Privilege,
@@ -20,14 +20,16 @@ fn key(kind: EntityKind, id: &str) -> EntityKey {
 }
 
 /// Entity keys present in a built envelope, for set-membership assertions.
-fn present(env: &ContextEnvelope) -> BTreeSet<EntityKey> {
+fn present(env: &BuiltContext) -> BTreeSet<EntityKey> {
     env.entities.iter().map(|e| e.key.clone()).collect()
 }
 
 /// Build a context envelope from a live [`Engine`], as `ael inspect` does.
-fn inspect(engine: &mut Engine, queries: &[&str], options: ContextOptions) -> ContextEnvelope {
+fn inspect(engine: &mut Engine, queries: &[&str], options: ContextOptions) -> BuiltContext {
     let queries: Vec<String> = queries.iter().map(|q| (*q).to_owned()).collect();
-    engine.context(&queries, &options).expect("context")
+    engine
+        .context_for_display(&queries, options.snippets, Some(options.scope))
+        .expect("context")
 }
 
 /// Repo with `.ael/kcl.mod` enabling `packs`, the `system.k` body, files, and a ready [`Engine`].
@@ -392,7 +394,11 @@ impl.Bind(ref.invariant("wal_before_balance")) {
     // The invariant's context marks the pinned check, label and code anchors.
     let inv_key = key(EntityKind::Invariant, "wal_before_balance");
     let test_env = engine
-        .context(&[inv_key.to_string()], &ContextOptions::default())
+        .context_for_display(
+            &[inv_key.to_string()],
+            None,
+            Some(ContextOptions::default().scope),
+        )
         .unwrap();
     for (kind, file) in [
         (AnchorPinKind::Verifier, "tests/ledger_tests.rs"),
@@ -430,7 +436,11 @@ impl.Bind(ref.invariant("wal_before_balance")) {
 
     // Component context truncates a multi-line Config `description` to one line.
     let cmp_env = engine
-        .context(&["component.ledger".to_owned()], &ContextOptions::default())
+        .context_for_display(
+            &["component.ledger".to_owned()],
+            None,
+            Some(ContextOptions::default().scope),
+        )
         .unwrap();
     assert_md(
         &render::context(&cmp_env),
@@ -695,7 +705,7 @@ ael.Decision("use_wal") {
 
     // A non-Git directory degrades to `HistoryGitProvenance::Unavailable`.
     let non_git = TestRepo::non_git();
-    let ng_report = HistoryReport::build(
+    let ng_report = build_history_report(
         non_git.root(),
         &Workspace {
             graph: engine.cached_workspace().unwrap().graph.clone(),

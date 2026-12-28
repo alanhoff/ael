@@ -25,7 +25,7 @@ use anyhow::anyhow;
 use crate::bound::BoundWorkspace;
 use crate::change;
 use crate::context::{
-    ContextBuilder, ContextEnvelope, ContextOptions, ContextScope, SnippetOptions,
+    BuiltContext, ContextBuilder, ContextEnvelope, ContextOptions, ContextScope, SnippetOptions,
 };
 use crate::diff::DiffReport;
 use crate::drift::{CodeDriftComparer, DriftBase, PrecedentCache};
@@ -46,7 +46,7 @@ use crate::vet::{VetOptions, VetReport};
 pub use self::reports::{
     CheckOptions, CheckOutcome, CheckReport, EngineConfig, EvaluatedCheck, FindingId,
     KnownFindings, PinDelta, PinReport, RefreshStatus, ShowEntityDetail, ShowQuery, ShowReport,
-    SourceSlice, binding_guidance, split_reexport_location,
+    SourceSlice, binding_guidance, retain_new_diagnostics, split_reexport_location,
 };
 
 pub(crate) const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
@@ -399,7 +399,7 @@ impl Engine {
                 pinned_base,
                 &report,
             )?;
-            report.retain_new_diagnostics(&baseline);
+            retain_new_diagnostics(&mut report, &baseline);
         }
         if opts.review {
             let review = if report.is_readonly_spec_violation() {
@@ -854,7 +854,7 @@ impl Engine {
         paths: &[String],
     ) -> EngineResult<crate::contract::EditContractBatch> {
         self.contract_batch(|bound, pin, corpus_status| {
-            crate::contract::EditContractBatch::for_paths(bound, pin, paths, corpus_status)
+            crate::contract::ContractWorkspace::for_paths(bound, pin, paths, corpus_status)
         })
     }
 
@@ -869,7 +869,7 @@ impl Engine {
         symbols: &[String],
     ) -> EngineResult<crate::contract::EditContractBatch> {
         self.contract_batch(|bound, pin, corpus_status| {
-            crate::contract::EditContractBatch::for_targets(
+            crate::contract::ContractWorkspace::for_targets(
                 bound,
                 pin,
                 targets,
@@ -946,7 +946,9 @@ impl Engine {
         queries: &[String],
         opts: &ContextOptions,
     ) -> EngineResult<ContextEnvelope> {
-        self.context_for_display(queries, opts.snippets, Some(opts.scope))
+        Ok(self
+            .context_for_display(queries, opts.snippets, Some(opts.scope))?
+            .envelope)
     }
 
     /// Compact displays (no explicit scope) need the full neighborhood for shared claims.
@@ -958,7 +960,7 @@ impl Engine {
         queries: &[String],
         snippets: Option<SnippetOptions>,
         scope: Option<ContextScope>,
-    ) -> EngineResult<ContextEnvelope> {
+    ) -> EngineResult<BuiltContext> {
         self.load_strict()?;
         let ws = self.live.workspace().unwrap();
         let bound = self.bound_live();
@@ -1392,7 +1394,7 @@ impl Engine {
         let ws = self
             .live
             .ensure_workspace(&self.config.repo_root, &self.ael_dir)?;
-        HistoryReport::build(&self.config.repo_root, ws, target, commit_limit)
+        crate::history::build_history_report(&self.config.repo_root, ws, target, commit_limit)
     }
 
     /// Produce a read-only structural repository scan (works even before `.ael/` exists).

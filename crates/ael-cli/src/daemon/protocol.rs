@@ -271,18 +271,19 @@ impl CliRpc for CliContextRequest {
 
     /// Render here, where the engine ran: the envelope's rendering inputs do not serialize.
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<RenderedContext> {
-        let envelope = engine.context_for_display(
+        let context = engine.context_for_display(
             &self.targets,
             self.snippets.then(SnippetOptions::default),
             (!self.compact).then_some(self.scope),
         )?;
+        let markdown = if self.compact {
+            crate::render::compact_context(&context)
+        } else {
+            crate::render::context(&context)
+        };
         Ok(RenderedContext {
-            markdown: if self.compact {
-                crate::render::compact_context(&envelope)
-            } else {
-                crate::render::context(&envelope)
-            },
-            envelope,
+            markdown,
+            envelope: context.envelope,
         })
     }
 }
