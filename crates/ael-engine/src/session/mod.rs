@@ -17,8 +17,8 @@ use ael_ast::{
     DirSource, IgnoreFilter, IndexConfig, RepoFiles, RepoPath, SourceEntry, SourceSet, SymbolIndex,
 };
 use ael_model::{
-    AgentDiagnostic, CheckPhases, Diagnostic, EntityKey, PhaseState, Pinfile, Rule, Severity,
-    Workspace,
+    AgentDiagnostic, CheckPhases, Diagnostic, DiagnosticDetail, EntityKey, PhaseState, Pinfile,
+    Rule, Severity, Workspace,
 };
 use anyhow::anyhow;
 
@@ -737,6 +737,12 @@ impl Engine {
                 {
                     agent.fix_in_code.push('\n');
                     agent.fix_in_code.push_str(&precedent);
+                    if let Some(DiagnosticDetail::ForbiddenImport {
+                        precedent: note, ..
+                    }) = agent.diagnostic.detail.as_mut()
+                    {
+                        *note = Some(precedent);
+                    }
                 }
                 agent
             })

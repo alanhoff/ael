@@ -265,6 +265,13 @@ impl InvariantProvenance {
             })
             .join(", ")
     }
+
+    pub(super) fn trigger_entries(&self) -> Vec<(String, Vec<String>)> {
+        self.files
+            .iter()
+            .map(|(file, symbols)| (file.clone(), symbols.iter().cloned().collect()))
+            .collect()
+    }
 }
 
 fn resolve_base_to_head_entities(

@@ -1637,7 +1637,7 @@ pub(crate) fn call_or_local<R: CliRpc>(
     {
         let res = block_on(async {
             let client = ensure_daemon(&canon).await.ok()?;
-            Some(client.post_json_rpc(R::PATH, request).await)
+            Some(client.post_cli_rpc(request).await)
         });
         match res {
             Some(Ok(value)) => return Ok(value),

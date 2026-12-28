@@ -1,5 +1,6 @@
 //! `arch/forbidden-dep`: enforce inherited, subtree-expanded `Component.forbids` boundaries.
 
+use crate::diagnostics::DiagnosticDetail;
 use crate::entity::EntityBody;
 use crate::rule::Rule;
 use crate::rules::RuleRunner;
@@ -21,6 +22,11 @@ impl RuleRunner<'_> {
                                 ),
                                 entity,
                             );
+                            if let Some(diag) = self.diagnostics.last_mut() {
+                                diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                    target: target.clone(),
+                                });
+                            }
                         }
                         for part in &entry.parts {
                             let part_key = part.key();
@@ -37,6 +43,11 @@ impl RuleRunner<'_> {
                                     ),
                                     entity,
                                 );
+                                if let Some(diag) = self.diagnostics.last_mut() {
+                                    diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                        target: target_cmp.clone(),
+                                    });
+                                }
                             }
                         }
                     }
@@ -67,6 +78,11 @@ impl RuleRunner<'_> {
                                 ),
                                 entity,
                             );
+                            if let Some(diag) = self.diagnostics.last_mut() {
+                                diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                    target: target_cmp.clone(),
+                                });
+                            }
                         }
                     }
                 }

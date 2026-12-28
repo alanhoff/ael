@@ -11,8 +11,8 @@ use ael_ast::model::{ImportResolution, TypeOnlyOrigin};
 use ael_ast::resolve::LookupMode;
 use ael_ast::{IgnoreFilter, NamedImport, Role, SymbolIndex, SymbolSpan};
 use ael_model::{
-    Diagnostic, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin, GoverningDecision, Graph, Pinfile,
-    Rule, Severity, SourceLoc,
+    Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, EntityKind, ForbiddenOrigin,
+    GoverningDecision, Graph, Pinfile, ReexportHop, Rule, Severity, SourceLoc,
 };
 use anyhow::Result;
 
@@ -1086,10 +1086,15 @@ impl<'a> BoundWorkspace<'a> {
         for ((source, declared_by, entry), hit) in explicit.chain(inline) {
             let target = &hit.target;
             let origin = ForbiddenOrigin::from((declared_by, entry));
-            let via_suffix = hit.import.route.map_or_else(String::new, |route| {
+            let reexport = hit.import.route.map(|route| ReexportHop {
+                file: route.reexport_file,
+                line: route.reexport_line as u64,
+                origin: route.origin_file,
+            });
+            let via_suffix = reexport.as_ref().map_or_else(String::new, |route| {
                 format!(
                     ", re-exported at `{}:{}` from `{}`",
-                    route.reexport_file, route.reexport_line, route.origin_file
+                    route.file, route.line, route.origin
                 )
             });
             let extra = hit.lines.len() - 1;
@@ -1115,7 +1120,12 @@ impl<'a> BoundWorkspace<'a> {
                 .with_loc(Some(SourceLoc {
                     file: PathBuf::from(file),
                     line: hit.first_line as u64,
-                }));
+                }))
+                .with_detail(DiagnosticDetail::ForbiddenImport {
+                    target: hit.target.clone(),
+                    reexport,
+                    precedent: None,
+                });
             let boundary = ForbiddenBoundary {
                 origin,
                 target: hit.target,

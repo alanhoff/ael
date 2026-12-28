@@ -428,7 +428,7 @@ async fn cli_rpc<R: CliRpc>(
             .run_engine("self", move |engine| req.evaluate(engine))
             .await?
     };
-    Ok(json_response(StatusCode::OK, response))
+    Ok(json_response(StatusCode::OK, R::into_wire(response)))
 }
 
 // ---------------------------------------------------------------------------

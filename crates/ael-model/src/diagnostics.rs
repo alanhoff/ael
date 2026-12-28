@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::entity::{Entity, EntityKey};
+use crate::entity::{Entity, EntityKey, VerifierAnchor};
 use crate::rule::Rule;
 
 /// Two-tier diagnostic severity classification (`error`, `warning`).
@@ -55,6 +55,44 @@ impl GoverningDecision {
     }
 }
 
+/// Structured rendering metadata carried with a diagnostic but kept off the public wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiagnosticDetail {
+    /// A modeled `arch/forbidden-dep` finding targeting a component.
+    ForbiddenComponent { target: EntityKey },
+    /// A live forbidden import with its target component, optional re-export hop, and precedent.
+    ForbiddenImport {
+        target: EntityKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reexport: Option<ReexportHop>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        precedent: Option<String>,
+    },
+    /// A `verify/rerun-required` finding with structured triggers and linked verifiers.
+    InvariantTriggers {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        triggers: Vec<InvariantTrigger>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        verifiers: Vec<VerifierAnchor>,
+    },
+}
+
+/// Provenance of a re-export hop that carried a forbidden import to its defining file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReexportHop {
+    pub file: String,
+    pub line: u64,
+    pub origin: String,
+}
+
+/// Changed file and triggering concrete symbols for an invariant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvariantTrigger {
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbols: Vec<String>,
+}
+
 /// Validation, grounding, pin, or lint diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -64,6 +102,9 @@ pub struct Diagnostic {
     pub message: String,
     pub entity: Option<EntityKey>,
     pub loc: Option<SourceLoc>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub detail: Option<DiagnosticDetail>,
 }
 
 impl Diagnostic {
@@ -95,6 +136,7 @@ impl Diagnostic {
             message: message.into(),
             entity: None,
             loc: None,
+            detail: None,
         }
     }
 
@@ -109,6 +151,13 @@ impl Diagnostic {
     #[must_use]
     pub fn with_loc(mut self, loc: Option<SourceLoc>) -> Self {
         self.loc = loc;
+        self
+    }
+
+    /// Attach structured rendering metadata kept off the public wire.
+    #[must_use]
+    pub fn with_detail(mut self, detail: DiagnosticDetail) -> Self {
+        self.detail = Some(detail);
         self
     }
 

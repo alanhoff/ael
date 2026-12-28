@@ -624,7 +624,10 @@ fn run_agent_hook_inner(
 #[cfg(test)]
 mod tests {
     use ael_engine::{CheckOutcome, EvaluatedCheck};
-    use ael_model::{AgentDiagnostic, Diagnostic, EntityKey, Rule, Severity, SourceLoc};
+    use ael_model::{
+        AgentDiagnostic, Diagnostic, DiagnosticDetail, EntityKey, EntityKind, Rule, Severity,
+        SourceLoc,
+    };
     use std::fs;
     use tempfile::TempDir;
 
@@ -801,6 +804,11 @@ mod tests {
                 line,
             );
             named.fix_in_code = format!("{base_fix}\n{precedent}");
+            named.diagnostic.detail = Some(DiagnosticDetail::ForbiddenImport {
+                target: EntityKey::new(EntityKind::Component, "fixture"),
+                reexport: None,
+                precedent: Some(precedent.to_string()),
+            });
             errors.push(named);
         }
 
