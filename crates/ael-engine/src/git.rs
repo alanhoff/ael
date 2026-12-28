@@ -135,7 +135,7 @@ fn checked_prefix(repo_root: &Path, repo: &gix::Repository) -> Result<Option<Str
     repo.workdir()
         .map(|workdir| {
             workdir_prefix(repo_root, workdir).ok_or_else(|| {
-                anyhow!("workspace root lies outside the discovered Git working tree")
+                anyhow!("cannot derive worktree-relative prefix for workspace root inside Git working tree")
             })
         })
         .transpose()

@@ -439,7 +439,6 @@ ael.Constraint("standalone") {
     scope = [ref.component("caller")]
 }
 impl.Bind(ref.component("caller")) { code = [impl.glob("src/caller/**")] }
-impl.Bind(ref.component("allowed")) { code = [impl.glob("src/allowed/**")] }
 impl.Bind(ref.component("legacy")) { code = [impl.glob("src/legacy/**")] }
 "#,
         );
