@@ -13,7 +13,7 @@ ael.Operation(ref.component("ael_engine"), "survey_repository") {
 }
 
 impl.Bind(ref.component("ael_engine").operation("survey_repository")) {
-    code = [impl.symbol("Engine::scan_report"), impl.symbol("Engine::scan_anchors_report")]
+    code = [impl.symbol("Engine::scan"), impl.symbol("Engine::scan_anchors_report")]
     verifiers = [impl.symbol("scan_escapes_globs_and_emits_file_anchors")]
     gaps = [impl.Gap {reason = "Escaped paths and suggested anchors do not establish completeness of commit history or build unit discovery."}]
 }
@@ -48,7 +48,7 @@ ael.Operation(ref.component("ael_engine"), "edit_contracts") {
 }
 
 impl.Bind(ref.component("ael_engine").operation("edit_contracts")) {
-    code = [impl.symbol("Engine::edit_contracts"), impl.symbol("EditContractBatch::for_paths")]
+    code = [impl.symbol("Engine::edit_contracts"), impl.symbol("ContractWorkspace::for_paths")]
     verifiers = [
         impl.symbol("contract_batch_keeps_prospective_files_and_isolates_escapes")
         impl.symbol("contract_keeps_only_file_local_operations_and_verifiers")
@@ -98,7 +98,7 @@ ael.Operation(ref.component("ael_engine"), "explain_history") {
 }
 
 impl.Bind(ref.component("ael_engine").operation("explain_history")) {
-    code = [impl.symbol("Engine::history_batch"), impl.symbol("HistoryReport::build"), impl.symbol("EntityProvenanceTracer::collect")]
+    code = [impl.symbol("Engine::history_batch"), impl.symbol("build_history_report"), impl.symbol("EntityProvenanceTracer::collect")]
     verifiers = [
         impl.symbol("history_walks_renames_decisions_assumptions_and_spec_filenames")
         impl.symbol("history_leaves_ambiguous_replacements_unmatched")
