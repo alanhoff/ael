@@ -44,7 +44,7 @@ use crate::vet::{VetOptions, VetReport};
 pub use self::reports::{
     CheckOptions, CheckOutcome, CheckReport, EngineConfig, EvaluatedCheck, FindingId,
     KnownFindings, PinDelta, PinReport, RefreshStatus, ShowEntityDetail, ShowQuery, ShowReport,
-    SourceSlice, binding_guidance, retain_new_diagnostics, split_reexport_location,
+    SourceSlice, binding_guidance, retain_new_diagnostics,
 };
 
 pub(crate) const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
@@ -603,14 +603,17 @@ impl Engine {
                     change_bases.entry(rev.clone()).or_insert_with(
                         || match resolve_rev_at_baseline(&git, pinned.as_str(), rev) {
                             Ok(oid) => BaseResolution::Resolved(oid),
-                            Err(err) => BaseResolution::Failed(format!("{err:#}")),
+                            Err(err) => BaseResolution::Failed(relativize_message(
+                                &format!("{err:#}"),
+                                repo_root,
+                            )),
                         },
                     );
                 match res {
                     BaseResolution::Resolved(oid) => {
                         git_cache
                             .ensure_workspace(repo_root, oid)
-                            .map_err(|err| format!("{err:#}"))?;
+                            .map_err(|err| relativize_message(&format!("{err:#}"), repo_root))?;
                         Ok(git_cache.workspace(oid).expect("workspace just populated"))
                     }
                     BaseResolution::Failed(err) => Err(err.clone()),
@@ -618,7 +621,7 @@ impl Engine {
             } else {
                 git_cache
                     .get_or_load_workspace(repo_root, rev)
-                    .map_err(|err| format!("{err:#}"))
+                    .map_err(|err| relativize_message(&format!("{err:#}"), repo_root))
             };
             workspace.and_then(|rev_ws| {
                 if let Some(summary) = rev_ws.compile_error_summary() {

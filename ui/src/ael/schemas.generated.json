@@ -1354,7 +1354,7 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Complete verification report returned by [`crate::Engine::check`].",
+    "description": "Complete verification report returned by `Engine::check`.",
     "oneOf": [
       {
         "description": "Read-only `.ael/` check failed before/instead of full workspace evaluation.",
@@ -3314,7 +3314,7 @@
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
-    "description": "Deterministic, self-renderable context envelope tailored for an engineering target.\n\nWraps [`ael_model::views::ContextEnvelope`] transparently on the wire while carrying internal\nrendering metadata used by `ael-engine`.",
+    "description": "Deterministic, self-renderable context envelope tailored for an engineering target.",
     "properties": {
       "compile_errors": {
         "items": {
@@ -5789,7 +5789,7 @@
       },
       "EditContract": {
         "additionalProperties": false,
-        "description": "Local obligations for a repository file or directory.\n\nWraps [`ael_model::views::EditContract`] transparently on the wire while adding workspace\nprojection.",
+        "description": "Local obligations for a repository file or directory.",
         "properties": {
           "also_in_scope": {
             "$ref": "#/$defs/AlsoInScopeDto",
@@ -6956,7 +6956,7 @@
       },
       "HistoryReport": {
         "additionalProperties": false,
-        "description": "Complete provenance and rationale report for an entity (`ael history <id>`).\n\nWraps [`ael_model::views::HistoryReport`] transparently on the wire while adding local Git\nprovenance tracing and Markdown rendering.",
+        "description": "Complete provenance and rationale report for an entity (`ael history <id>`).",
         "properties": {
           "active_changes": {
             "items": {
@@ -7723,7 +7723,7 @@
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
-    "description": "Complete provenance and rationale report for an entity (`ael history <id>`).\n\nWraps [`ael_model::views::HistoryReport`] transparently on the wire while adding local Git\nprovenance tracing and Markdown rendering.",
+    "description": "Complete provenance and rationale report for an entity (`ael history <id>`).",
     "properties": {
       "active_changes": {
         "items": {
@@ -9217,7 +9217,7 @@
       },
       "ContextEnvelope": {
         "additionalProperties": false,
-        "description": "Deterministic, self-renderable context envelope tailored for an engineering target.\n\nWraps [`ael_model::views::ContextEnvelope`] transparently on the wire while carrying internal\nrendering metadata used by `ael-engine`.",
+        "description": "Deterministic, self-renderable context envelope tailored for an engineering target.",
         "properties": {
           "compile_errors": {
             "items": {
@@ -14269,7 +14269,7 @@
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "Structured output returned by [`crate::Engine::show`].",
+    "description": "Structured output returned by `Engine::show`.",
     "oneOf": [
       {
         "additionalProperties": false,

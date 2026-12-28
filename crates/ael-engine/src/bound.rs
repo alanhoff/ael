@@ -174,12 +174,6 @@ pub(crate) fn resolve_component_symbol<'a>(
     (resolution, matches)
 }
 
-fn insert_scope(map: &mut BTreeMap<EntityKey, usize>, key: EntityKey, spec: usize) {
-    map.entry(key)
-        .and_modify(|existing| *existing = (*existing).max(spec))
-        .or_insert(spec);
-}
-
 /// Ownership tables depend on the graph and production paths. Source edits that preserve
 /// those paths only need to resolve the concrete symbol anchors again.
 #[derive(Debug, Clone)]
@@ -240,7 +234,7 @@ impl ComponentOwnership {
                     .entry(key.clone())
                     .or_default()
                     .insert((*file).to_owned());
-                insert_scope(&mut owners, key.clone(), specificity);
+                owners.insert(key.clone(), specificity);
             }
             scopes.insert((*file).to_owned(), owners);
         }
@@ -745,15 +739,9 @@ impl<'a> BoundWorkspace<'a> {
     fn owned_globs_match_repo(&self) -> bool {
         let files = self.repo_files();
         self.graph
-            .entities
-            .keys()
-            .filter(|key| key.kind == EntityKind::Component)
-            .all(|key| {
-                self.graph
-                    .owned_globs(key)
-                    .iter()
-                    .all(|pattern| files.any_match(pattern))
-            })
+            .owner_globs()
+            .globs()
+            .all(|(_, glob)| files.paths().any(|path| glob.is_match(path)))
     }
 
     /// Construct a [`GitRepo`] handle when this workspace has a backing repository root.
@@ -925,7 +913,18 @@ impl<'a> BoundWorkspace<'a> {
                         exists_in_repo: !crate::drift::is_missing_repo_file(self, &file.path),
                     },
                     CodeRef::Glob(glob) => ResolvedCodeAnchor::Glob {
-                        matches_repo: self.repo_files().any_match(&glob.pattern),
+                        matches_repo: self
+                            .graph
+                            .owner_globs()
+                            .find_glob(entity_key, &glob.pattern)
+                            .map_or_else(
+                                || self.repo_files().any_match(&glob.pattern),
+                                |compiled| {
+                                    self.repo_files()
+                                        .paths()
+                                        .any(|path| compiled.is_match(path))
+                                },
+                            ),
                     },
                     CodeRef::Package(_) => ResolvedCodeAnchor::Package,
                 };

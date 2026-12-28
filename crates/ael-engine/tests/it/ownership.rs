@@ -644,3 +644,39 @@ impl.Bind(ref.component("core")) {
     assert_eq!(loc.file.to_string_lossy(), ".ael/system.k");
     assert_eq!(loc.line, 6);
 }
+
+#[test]
+fn bracketed_literal_glob_agrees_between_contract_and_check() {
+    let repo = TestRepo::non_git();
+    repo.with_kcl_mod("ownership/bracketed_glob", &[])
+        .spec(
+            "system.k",
+            &kcl(
+                r#"ael.Component("web") { title = "Web", statement = "Web pages." }
+impl.Bind(ref.component("web")) {
+    code = [impl.glob("app/users/[id]/page.ts")]
+}
+"#,
+            ),
+        )
+        .write("app/users/[id]/page.ts", "export const page = 1;\n");
+    let mut engine = open_engine(&repo);
+    let report = engine.check(&accepted_opts()).unwrap();
+    assert!(
+        report
+            .diagnostics()
+            .iter()
+            .all(|d| d.rule != Rule::BindBrokenAnchor),
+        "unexpected bind/broken-anchor: {:?}",
+        report.diagnostics()
+    );
+    let contract = engine
+        .edit_contracts(&["app/users/[id]/page.ts".to_owned()])
+        .unwrap();
+    let item = match contract.items.as_slice() {
+        [ael_engine::EditContractItem::Ok { contract, .. }] => contract,
+        other => panic!("expected contract, got {other:?}"),
+    };
+    assert_eq!(item.owners.len(), 1);
+    assert_eq!(item.owners[0].entity, "component.web");
+}

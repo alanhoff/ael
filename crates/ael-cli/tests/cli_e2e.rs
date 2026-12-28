@@ -439,6 +439,7 @@ ael.Constraint("standalone") {
     scope = [ref.component("caller")]
 }
 impl.Bind(ref.component("caller")) { code = [impl.glob("src/caller/**")] }
+impl.Bind(ref.component("allowed")) { code = [impl.glob("src/allowed/**")] }
 impl.Bind(ref.component("legacy")) { code = [impl.glob("src/legacy/**")] }
 "#,
         );
@@ -2574,6 +2575,8 @@ fn daemon_check_and_diff_preserve_diagnostic_detail_parity() {
         .write("src/caller/rdb.c", "#include \"server.h\"\n")
         .write("src/caller/direct.c", "#include \"../legacy/ae.h\"\n")
         .write("src/caller/server.h", "#include \"../legacy/ae.h\"\n")
+        .write("src/caller/ok.c", "#include \"../allowed/api.h\"\n")
+        .write("src/allowed/api.h", "void allowed_api(void);\n")
         .write("src/legacy/ae.h", "void ae(void);\n")
         .write(
             "src/ledger/mod.rs",
@@ -2591,11 +2594,13 @@ import ael.ref
 
 ael.Component("caller") {
     title = "Fixture", statement = "Independent caller."
+    uses = [ref.component("allowed")]
     forbids = [ael.Forbid(ref.component("legacy")) {
         per = [ref.constraint("standalone")]
         reason = "Keep the caller independent."
     }]
 }
+ael.Component("allowed") { title = "Fixture", statement = "Allowed facade." }
 ael.Component("legacy") { title = "Fixture", statement = "Legacy services." }
 ael.Constraint("standalone") {
     category = "platform"
@@ -2612,6 +2617,7 @@ ael.Operation(ref.component("ledger"), "transfer") {
     preserves = [ref.invariant("wal_before_balance")]
 }
 impl.Bind(ref.component("caller")) { code = [impl.glob("src/caller/**")] }
+impl.Bind(ref.component("allowed")) { code = [impl.glob("src/allowed/**")] }
 impl.Bind(ref.component("legacy")) { code = [impl.glob("src/legacy/**")] }
 impl.Bind(ref.component("ledger")) { code = [impl.glob("src/ledger/**")] }
 impl.Bind(ref.component("ledger").operation("transfer")) {

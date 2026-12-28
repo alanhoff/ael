@@ -148,7 +148,7 @@ impl DaemonState {
         })
     }
 
-    async fn spawn_engine<T, F>(&self, root: PathBuf, f: F) -> Result<(PathBuf, T), ApiRejection>
+    async fn spawn_engine<T, F>(&self, root: PathBuf, f: F) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce() -> ael_engine::EngineResult<T> + Send + 'static,
@@ -160,12 +160,10 @@ impl DaemonState {
                 format!("engine task failed: {err}"),
             )
         })?;
-        result
-            .map(|val| (root.clone(), val))
-            .map_err(|err| ApiRejection::from_engine(err, &root))
+        result.map_err(|err| ApiRejection::from_engine(err, &root))
     }
 
-    async fn run_workspace<T, F>(&self, ws: &str, f: F) -> Result<(PathBuf, T), ApiRejection>
+    async fn run_workspace<T, F>(&self, ws: &str, f: F) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce(&Path) -> ael_engine::EngineResult<T> + Send + 'static,
@@ -186,7 +184,7 @@ impl DaemonState {
         .await
     }
 
-    async fn run_shared_read<T, F>(&self, ws: &str, f: F) -> Result<(PathBuf, T), ApiRejection>
+    async fn run_shared_read<T, F>(&self, ws: &str, f: F) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce(&mut Engine) -> ael_engine::EngineResult<T> + Send + 'static,
@@ -203,7 +201,7 @@ impl DaemonState {
         .await
     }
 
-    async fn run_engine<T, F>(&self, ws: &str, f: F) -> Result<(PathBuf, T), ApiRejection>
+    async fn run_engine<T, F>(&self, ws: &str, f: F) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce(&mut Engine) -> ael_engine::EngineResult<T> + Send + 'static,
@@ -211,7 +209,7 @@ impl DaemonState {
         self.run_in_slot(ws, |engines| &engines.general, f).await
     }
 
-    async fn run_check<T, F>(&self, ws: &str, f: F) -> Result<(PathBuf, T), ApiRejection>
+    async fn run_check<T, F>(&self, ws: &str, f: F) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce(&mut Engine) -> ael_engine::EngineResult<T> + Send + 'static,
@@ -224,7 +222,7 @@ impl DaemonState {
         ws: &str,
         slot: impl FnOnce(&Workspace) -> &EngineSlot,
         f: F,
-    ) -> Result<(PathBuf, T), ApiRejection>
+    ) -> Result<T, ApiRejection>
     where
         T: Send + 'static,
         F: FnOnce(&mut Engine) -> ael_engine::EngineResult<T> + Send + 'static,
@@ -419,7 +417,7 @@ async fn cli_rpc<R: CliRpc>(
     State(state): State<Arc<DaemonState>>,
     Json(req): Json<R>,
 ) -> Result<Response, ApiRejection> {
-    let (_, response) = if R::READ_ONLY_SHARED {
+    let response = if R::READ_ONLY_SHARED {
         state
             .run_shared_read("self", move |engine| req.evaluate(engine))
             .await?
@@ -452,7 +450,7 @@ async fn api_graph(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (_, report) = state
+    let report = state
         .run_shared_read(&ws, |engine| engine.show(&ShowQuery::All))
         .await?;
     Ok(json_response(StatusCode::OK, report))
@@ -462,7 +460,7 @@ async fn api_map(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (_, map) = state
+    let map = state
         .run_shared_read(&ws, |engine| engine.map(None))
         .await?;
     Ok(json_response(StatusCode::OK, map))
@@ -477,7 +475,7 @@ async fn api_contract(
         .remove("file")
         .filter(|file| !file.trim().is_empty() && !file.starts_with(['/', '\\']))
         .ok_or_else(|| ApiRejection::bad_request("expected a repository-relative file path"))?;
-    let (_, batch) = state
+    let batch = state
         .run_shared_read(&ws, move |engine| engine.edit_contracts(&[file]))
         .await?;
     if let [EditContractItem::Error { error, .. }] = batch.items.as_slice()
@@ -495,7 +493,7 @@ async fn api_scan(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (_, scan) = state
+    let scan = state
         .run_engine(&ws, |engine| engine.scan(&Default::default()))
         .await?;
     Ok(json_response(StatusCode::OK, scan))
@@ -510,7 +508,7 @@ async fn api_check(
 ) -> Result<Response, ApiRejection> {
     let strict = parse_flag(params.get("strict").map(String::as_str), false, "strict")?;
     let base = parse_revision(params.get("base").map(String::as_str))?;
-    let (_, report) = state
+    let report = state
         .run_check(&ws, move |engine| {
             engine.check(&CheckOptions {
                 strict,
@@ -527,7 +525,7 @@ async fn api_history(
     AxumPath((ws, key)): AxumPath<(String, String)>,
 ) -> Result<Response, ApiRejection> {
     validate_entity_key(&key)?;
-    let (_, report) = state
+    let report = state
         .run_engine(&ws, move |engine| {
             engine.history(&key, DEFAULT_HISTORY_COMMIT_LIMIT)
         })
@@ -627,7 +625,7 @@ async fn context_response(
         snippets,
         scope,
     };
-    let (_, rendered) = state
+    let rendered = state
         .run_shared_read(ws, move |engine| request.evaluate(engine))
         .await?;
     if markdown {
@@ -650,7 +648,7 @@ async fn api_diff(
     let markdown = parse_markdown_format(params.get("format").map(String::as_str))?;
     let base = a.unwrap_or_else(GitRev::head);
     let head = b.map_or(DiffTarget::Worktree, DiffTarget::Revision);
-    let (_, (report, rendered)) = state
+    let (report, rendered) = state
         .run_engine(&ws, move |engine| {
             let report = engine.diff(&base, &head)?;
             let rendered =
@@ -678,7 +676,7 @@ async fn api_source(
     if end < start {
         return Err(ApiRejection::bad_request("end precedes start"));
     }
-    let (_, slice) = state
+    let slice = state
         .run_shared_read(&ws, move |engine| {
             engine.read_source_slice(&file, start, end)
         })
@@ -690,7 +688,7 @@ async fn api_git(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (_, git) = state
+    let git = state
         .run_workspace(&ws, |root| Ok(GitRepo::new(root).status_summary()))
         .await?;
     Ok(json_response(StatusCode::OK, git))
@@ -706,7 +704,7 @@ async fn api_revisions(
     State(state): State<Arc<DaemonState>>,
     AxumPath(ws): AxumPath<String>,
 ) -> Result<Response, ApiRejection> {
-    let (_, revisions) = state
+    let revisions = state
         .run_workspace(&ws, |root| {
             Ok(GitRepo::new(root).revisions(REVISION_REF_LIMIT, REVISION_COMMIT_LIMIT))
         })
@@ -1067,9 +1065,7 @@ impl ApiRejection {
             | EngineError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let code = err.code();
-        let root_str = root.to_string_lossy();
-        let prefix = format!("{root_str}/");
-        let message = format!("{err:#}").replace(&prefix, "");
+        let message = ael_engine::relativize_message(&format!("{err:#}"), root);
         Self::new(status, code, message)
     }
 }
@@ -1331,7 +1327,7 @@ mod tests {
 
         let check = http_get(addr, "/api/w/self/check").await;
         assert!(check.starts_with("HTTP/1.1 200"), "{check}");
-        let (_, lowerings_after_check) = state
+        let lowerings_after_check = state
             .run_check("self", |engine| Ok(engine.lowering_count()))
             .await
             .unwrap_or_else(|err| panic!("check slot failed: {}", err.message));
@@ -1345,7 +1341,7 @@ mod tests {
         for response in [context, contract, scan] {
             assert!(response.starts_with("HTTP/1.1 200"), "{response}");
         }
-        let (_, lowerings_after_reads) = state
+        let lowerings_after_reads = state
             .run_engine("self", |engine| Ok(engine.lowering_count()))
             .await
             .unwrap_or_else(|err| panic!("general slot failed: {}", err.message));
@@ -1675,11 +1671,8 @@ mod tests {
             handles.push(tokio::spawn(async move {
                 match i % 4 {
                     0 => {
-                        let resp: Value = c
-                            .post_json_rpc("/_cli/check", &CheckOptions::default())
-                            .await
-                            .unwrap();
-                        assert_eq!(resp["status"], "evaluated");
+                        let report = c.post_cli_rpc(&CheckOptions::default()).await.unwrap();
+                        assert!(report.evaluated().is_some());
                     }
                     1 => {
                         let resp: Value = c
@@ -1735,5 +1728,55 @@ mod tests {
 
         state.request_shutdown();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn http_check_and_error_responses_never_leak_host_repo_root() {
+        let repo = TestRepo::non_git();
+        repo.with_kcl_mod("demo", &[])
+            .spec(
+                "system.k",
+                "import ael\nimport ael.impl\nimport ael.ref\n\
+                 ael.Component(\"old\") { title = \"Old\", statement = \"Old component.\" }\n\
+                 ael.Component(\"new\") { title = \"New\", statement = \"New component.\" }\n\
+                 impl.Bind(ref.component(\"old\")) { code = [impl.glob(\"src/old/**\")] }\n\
+                 impl.Bind(ref.component(\"new\")) { code = [impl.glob(\"src/new/**\")] }\n",
+            )
+            .spec(
+                "change.k",
+                "import ael.change as change\nimport ael.ref\n\
+                 change.Change(\"retire_old\") {\n\
+                     title = \"Retire old\"\n\
+                     statement = \"Move callers off old.\"\n\
+                     deprecates = [ref.component(\"old\")]\n\
+                     base = \"HEAD\"\n\
+                 }\n",
+            )
+            .write("src/old/lib.rs", "pub fn old() {}\n")
+            .write("src/new/lib.rs", "pub fn new_fn() {}\n");
+
+        let root_raw = repo.root().to_string_lossy().to_string();
+        let root_canon = repo
+            .root()
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+
+        let (addr, server) = workspace_api(&repo).await;
+        let check_resp = http_get(addr, "/api/w/self/check").await;
+        assert!(check_resp.starts_with("HTTP/1.1 200"), "{check_resp}");
+        assert!(
+            !check_resp.contains(&root_raw) && !check_resp.contains(&root_canon),
+            "HTTP 200 /check leaked host path: {check_resp}"
+        );
+
+        let diff_resp = http_get(addr, "/api/w/self/diff?a=HEAD").await;
+        assert!(diff_resp.starts_with("HTTP/1.1 400"), "{diff_resp}");
+        assert!(
+            !diff_resp.contains(&root_raw) && !diff_resp.contains(&root_canon),
+            "HTTP 400 /diff leaked host path: {diff_resp}"
+        );
+        server.abort();
     }
 }

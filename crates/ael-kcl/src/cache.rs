@@ -54,7 +54,10 @@ mod native {
         let (inputs, _) = Inputs::read(&root)?;
         let snapshot = tempfile::Builder::new().prefix("ael-ro-").tempdir()?;
         let staged = inputs.stage(&snapshot)?;
-        WorkspaceLayout::discover(&staged)?.compile(None)
+        let mut workspace = WorkspaceLayout::discover(&staged)?.compile(None)?;
+        // Also strip the uncanonicalized `TempDir` path (e.g. macOS `/var/folders` vs `/private/var/folders`).
+        crate::compiler::relativize_workspace_locs_against(&mut workspace, snapshot.path());
+        Ok(workspace)
     }
 
     fn load_portable(ael_dir: &Path) -> Option<Workspace> {

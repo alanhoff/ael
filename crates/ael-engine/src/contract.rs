@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::target::{PathState, lexical_path, resolve_workspace_path};
-use ael_ast::{IgnoreFilter, Role, SymbolSpan, dir_of, glob_specificity, normalize_repo_path};
+use ael_ast::{IgnoreFilter, Role, SymbolSpan, dir_of, normalize_repo_path};
 use ael_model::views::context::ForbiddenOrigins;
 pub use ael_model::views::contract::OwnershipOutcome;
 use ael_model::views::contract::{
@@ -643,12 +643,16 @@ impl<'b, 'a> ContractWorkspace<'b, 'a> {
         } else {
             format!("{directory}/")
         };
-        let mut owners = BTreeMap::new();
+        let globs = self.bound.graph().owner_globs();
+        let mut owners: BTreeMap<&'a EntityKey, Option<&'a ael_model::paths::OwnerGlob>> =
+            BTreeMap::new();
         for path in self.bound.repo_files().with_prefix(&prefix) {
             for owner in self.bound.file_components(path) {
-                let found = self.matching_glob(owner, path);
+                let found = globs.matching_glob(owner, path);
                 let best = owners.entry(owner).or_insert(None);
-                if found.map(glob_specificity) > best.map(glob_specificity) {
+                if found.map(ael_model::paths::OwnerGlob::specificity)
+                    > best.map(ael_model::paths::OwnerGlob::specificity)
+                {
                     *best = found;
                 }
             }
@@ -659,10 +663,13 @@ impl<'b, 'a> ContractWorkspace<'b, 'a> {
                 self.bound
                     .owners_for_any_path(&probe)
                     .into_iter()
-                    .map(|owner| (owner, self.matching_glob(owner, &probe))),
+                    .map(|owner| (owner, globs.matching_glob(owner, &probe))),
             );
         }
         owners
+            .into_iter()
+            .map(|(owner, glob)| (owner, glob.map(ael_model::paths::OwnerGlob::pattern)))
+            .collect()
     }
 
     fn anchors(&self, file: &str, focus: Option<&SymbolSpan>) -> FileAnchors<'b> {

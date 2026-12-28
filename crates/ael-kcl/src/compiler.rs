@@ -1215,6 +1215,19 @@ fn relativize_text(text: &str, root: &Path) -> String {
     out
 }
 
+/// Replace occurrences of `root` (both raw and canonicalized forms) in `text` with
+/// workspace-relative paths.
+#[must_use]
+pub fn relativize_message(text: &str, root: &Path) -> String {
+    let mut out = relativize_text(text, root);
+    if let Ok(canon) = root.canonicalize()
+        && canon != root
+    {
+        out = relativize_text(&out, &canon);
+    }
+    out
+}
+
 /// Normalize every `SourceLoc.file`, `Change.source_file`, and embedded root path inside
 /// diagnostic messages in `ws` to a repo-relative path (stripping the canonical repository root
 /// parent of `ael_dir`) so CLI, cache, WASI, and JSON outputs never leak host-absolute or

@@ -148,16 +148,42 @@ impl<'a> ScopedRules<'a> {
         }
     }
 
-    /// Show each governing decision once. Prefer its direct owner over a motivating invariant.
+    /// Show each governing decision once. Prefer its direct owner over a local/motivating invariant,
+    /// leaving `Affects` decisions on ancestor-scoped invariants in `also_in_scope.decisions`.
     #[must_use]
     pub fn decisions(&self, graph: &Graph, primary: &BTreeSet<&EntityKey>) -> Vec<DecisionRefDto> {
-        let seeds = primary
+        let local_invariants = self
+            .invariants
             .iter()
-            .copied()
-            .chain(self.invariants.keys().copied());
-        graph
-            .decisions_matching_with_via(seeds, DecisionPolicy::LeafAndPreserved)
+            .filter(|(_, dto)| dto.scope != ScopeLevel::Ancestor)
+            .map(|(&key, _)| key);
+        let mut by_key: BTreeMap<EntityKey, (crate::GoverningDecision, EntityKey)> = graph
+            .decisions_matching_with_via(
+                primary.iter().copied().chain(local_invariants),
+                DecisionPolicy::LeafAndPreserved,
+            )
             .into_iter()
+            .map(|(decision, via)| (decision.key.clone(), (decision, via)))
+            .collect();
+        for (&inv, dto) in &self.invariants {
+            if dto.scope != ScopeLevel::Ancestor {
+                continue;
+            }
+            for edge in graph.incoming(inv) {
+                if edge.rel == EdgeRel::MotivatedBy
+                    && edge.src.kind == EntityKind::Decision
+                    && !by_key.contains_key(&edge.src)
+                    && let Some(decision) = graph
+                        .entities
+                        .get(&edge.src)
+                        .and_then(crate::GoverningDecision::from_entity)
+                {
+                    by_key.insert(edge.src.clone(), (decision, inv.clone()));
+                }
+            }
+        }
+        by_key
+            .into_values()
             .map(|(decision, via)| DecisionRefDto {
                 entity: decision.key.to_string(),
                 via: via.to_string(),

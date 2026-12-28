@@ -1,4 +1,4 @@
-//! Self-contained Askama Markdown renderer on [`ContextEnvelope`].
+//! Self-contained Askama Markdown renderer on [`BuiltContext`].
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

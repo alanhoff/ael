@@ -127,7 +127,7 @@ pub use crate::scan::{
 pub use crate::session::{
     CheckOptions, CheckOutcome, CheckReport, Engine, EngineConfig, EvaluatedCheck, FindingId,
     KnownFindings, PinReport, SharedEngineCache, ShowEntityDetail, ShowQuery, ShowReport,
-    SourceSlice, binding_guidance, retain_new_diagnostics, split_reexport_location,
+    SourceSlice, binding_guidance, retain_new_diagnostics,
 };
 pub use crate::spec_fs::{PINS_REL_PATH, SpecDir};
 pub use crate::vet::{
@@ -135,7 +135,9 @@ pub use crate::vet::{
     VetOptions, VetReport,
 };
 pub use ael_ast::{IgnoreFilter, RepoPath};
-pub use ael_kcl::{InitReport, KclError, has_authored_files, init_workspace_with_ignores};
+pub use ael_kcl::{
+    InitReport, KclError, has_authored_files, init_workspace_with_ignores, relativize_message,
+};
 pub use target::{ResolvedTarget, TargetSpec, lexical_path_key};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]

@@ -43,6 +43,10 @@ pub enum CheckOutcome {
     Evaluated(Box<EvaluatedCheck>),
 }
 
+fn default_none<T>() -> Option<T> {
+    None
+}
+
 /// Complete verification report returned by `Engine::check`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -55,7 +59,7 @@ pub struct CheckReport<R = ()> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known: Option<KnownFindings>,
     /// Compact post-edit review, present only when `--review` was requested.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default = "default_none::<R>", skip_serializing_if = "Option::is_none")]
     pub review: Option<R>,
 }
 

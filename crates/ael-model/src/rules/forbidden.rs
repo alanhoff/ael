@@ -21,12 +21,10 @@ impl RuleRunner<'_> {
                                     "{key} declares `uses` on forbidden component {target}{detail}"
                                 ),
                                 entity,
-                            );
-                            if let Some(diag) = self.diagnostics.last_mut() {
-                                diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
-                                    target: target.clone(),
-                                });
-                            }
+                            )
+                            .detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                target: target.clone(),
+                            });
                         }
                         for part in &entry.parts {
                             let part_key = part.key();
@@ -42,12 +40,10 @@ impl RuleRunner<'_> {
                                         "{key} declares `uses` part {part_key} in forbidden component {target_cmp}{detail}"
                                     ),
                                     entity,
-                                );
-                                if let Some(diag) = self.diagnostics.last_mut() {
-                                    diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
-                                        target: target_cmp.clone(),
-                                    });
-                                }
+                                )
+                                .detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                    target: target_cmp.clone(),
+                                });
                             }
                         }
                     }
@@ -77,12 +73,10 @@ impl RuleRunner<'_> {
                                     "{key} (owned by {owner_cmp}) directly `{rel}` {dst} in forbidden component {target_cmp}{detail}"
                                 ),
                                 entity,
-                            );
-                            if let Some(diag) = self.diagnostics.last_mut() {
-                                diag.detail = Some(DiagnosticDetail::ForbiddenComponent {
-                                    target: target_cmp.clone(),
-                                });
-                            }
+                            )
+                            .detail = Some(DiagnosticDetail::ForbiddenComponent {
+                                target: target_cmp.clone(),
+                            });
                         }
                     }
                 }

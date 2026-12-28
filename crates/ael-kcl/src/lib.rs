@@ -17,7 +17,7 @@ pub use codegen::{ONTOLOGY_FILES, PACK_FILES};
 pub use compiler::{
     InitReport, has_authored_files, init_workspace, init_workspace_with_ignores,
     load_ignore_patterns, load_workspace, load_workspace_from_ael_dir, load_workspace_with_timeout,
-    render_manifest,
+    relativize_message, render_manifest,
 };
 pub use layout::KclManifest;
 pub use schema_doc::{

@@ -67,7 +67,7 @@ impl BoundWorkspace<'_> {
     #[must_use]
     pub fn scoped_governing_decisions(&self, entity: &EntityKey) -> Vec<GoverningDecision> {
         self.graph()
-            .decisions_matching(std::iter::once(entity), DecisionPolicy::LeafAndPreserved)
+            .decisions_matching(std::iter::once(entity), DecisionPolicy::Leaf)
     }
 
     /// Verify component ownership globs, scoped code anchors, and typed `impl.Bind.verifiers`

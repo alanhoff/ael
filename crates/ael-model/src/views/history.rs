@@ -150,12 +150,6 @@ impl HistoryGitProvenance {
 /// Complete provenance and rationale report for an entity (`ael history <id>`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(
-    feature = "schema",
-    schemars(
-        description = "Complete provenance and rationale report for an entity (`ael history <id>`).\n\nWraps [`ael_model::views::HistoryReport`] transparently on the wire while adding local Git\nprovenance tracing and Markdown rendering."
-    )
-)]
 pub struct HistoryReport {
     pub entity: EntityKey,
     pub title: String,

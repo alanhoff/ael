@@ -121,8 +121,7 @@ pub fn binding_guidance(diag: &AgentDiagnostic) -> (&str, Option<&str>) {
 }
 
 /// Split a routed import into prefix, re-export file, line and suffix.
-#[must_use]
-pub fn split_reexport_location(message: &str) -> Option<(&str, &str, &str, &str)> {
+fn split_reexport_location(message: &str) -> Option<(&str, &str, &str, &str)> {
     const PREFIX: &str = ", re-exported at `";
     let (before, location) = message.split_once(PREFIX)?;
     let (file_and_line, after) = location.split_once("` from `")?;

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use ael_ast::signature_compat::SignatureCompat;
 use ael_ast::{IgnoreFilter, LabelSpan, Role, SymbolIndex, SymbolSpan};
 use ael_model::{
-    CURRENT_PIN_SCHEME, Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, Graph, InvariantTrigger,
-    Pinfile, PinnedSignature, Rule, Severity, SourceLoc,
+    CURRENT_PIN_SCHEME, Diagnostic, DiagnosticDetail, EdgeRel, EntityKey, Graph, Pinfile,
+    PinnedSignature, Rule, Severity, SourceLoc,
 };
 use anyhow::{Context, Result};
 
@@ -606,11 +606,7 @@ impl InvariantTouchedChange<'_> {
             .as_ref()
             .map(|trigger| trigger.loc.clone())
             .or_else(|| invariant.loc.clone());
-        let structured_triggers = provenance
-            .trigger_entries()
-            .into_iter()
-            .map(|(file, symbols)| InvariantTrigger { file, symbols })
-            .collect();
+        let structured_triggers = provenance.trigger_entries();
         Some(
             Diagnostic::new(Rule::VerifyRerunRequired, message)
                 .with_entity(invariant.key.clone())

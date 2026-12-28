@@ -122,22 +122,22 @@ impl OwnerGlobSet {
         self.components.entry(key).or_default().push(glob);
     }
 
+    fn best_in<'a>(globs: &'a [OwnerGlob], file: &str) -> Option<&'a OwnerGlob> {
+        globs
+            .iter()
+            .filter(|glob| glob.normalized == file || glob.matcher.is_match(file))
+            .max_by_key(|glob| glob.specificity)
+    }
+
     fn best_matches(&self, file: &str) -> BTreeMap<&EntityKey, &OwnerGlob> {
         let file = ownership_path(file);
-        let file = file.as_ref();
         self.components
             .iter()
-            .filter_map(|(key, globs)| {
-                let best = globs
-                    .iter()
-                    .filter(|glob| glob.normalized == file || glob.matcher.is_match(file))
-                    .max_by_key(|glob| glob.specificity)?;
-                Some((key, best))
-            })
+            .filter_map(|(key, globs)| Some((key, Self::best_in(globs, file.as_ref())?)))
             .collect()
     }
 
-    /// Equal scores select the last declaration, as in the native contract.
+    /// Equal scores select the lexicographically last pattern (matching `owned_globs` order).
     #[must_use]
     pub fn matches(&self, file: &str) -> BTreeMap<&EntityKey, &str> {
         self.best_matches(file)
@@ -167,20 +167,29 @@ impl OwnerGlobSet {
             .collect()
     }
 
+    /// Most-specific matching compiled glob for one component, if any.
+    #[must_use]
+    pub fn matching_glob(&self, key: &EntityKey, file: &str) -> Option<&OwnerGlob> {
+        let file = ownership_path(file);
+        Self::best_in(self.components.get(key)?, file.as_ref())
+    }
+
     /// Most-specific matching pattern for one component, if any.
     #[must_use]
     pub fn matching_pattern(&self, key: &EntityKey, file: &str) -> Option<&str> {
-        let file = ownership_path(file);
-        let file = file.as_ref();
+        self.matching_glob(key, file).map(OwnerGlob::pattern)
+    }
+
+    /// Find the pre-compiled ownership glob for `(key, pattern)`, if present.
+    #[must_use]
+    pub fn find_glob(&self, key: &EntityKey, pattern: &str) -> Option<&OwnerGlob> {
         self.components
             .get(key)?
             .iter()
-            .filter(|glob| glob.normalized == file || glob.matcher.is_match(file))
-            .max_by_key(|glob| glob.specificity)
-            .map(OwnerGlob::pattern)
+            .find(|glob| glob.pattern() == pattern)
     }
 
-    /// Every compiled component glob in deterministic entity/declaration order.
+    /// Every compiled component glob in deterministic entity and sorted pattern order.
     pub fn globs(&self) -> impl Iterator<Item = (&EntityKey, &OwnerGlob)> {
         self.components
             .iter()

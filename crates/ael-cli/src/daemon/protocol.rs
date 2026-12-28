@@ -9,7 +9,7 @@ use ael_engine::{
     MapReport, PinReport, RepoScan, ScanOptions, ShowQuery, ShowReport, SnippetOptions, VetOptions,
     VetReport,
 };
-use ael_model::{AgentDiagnostic, DiagnosticDetail, EntityKind};
+use ael_model::{Diagnostic, DiagnosticDetail, EntityKind};
 use clap::Args;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,65 @@ pub(crate) trait CliRpc: Serialize + DeserializeOwned + Send + 'static {
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<Self::Response>;
     fn into_wire(response: Self::Response) -> Self::Wire;
     fn from_wire(wire: Self::Wire) -> Self::Response;
+}
+
+/// Shorthand for CLI RPCs whose response serializes verbatim without a sidecar.
+pub(crate) trait PlainCliRpc: Serialize + DeserializeOwned + Send + 'static {
+    const PATH: &'static str;
+    const INDEXES_CODE: bool = true;
+    const READ_ONLY_SHARED: bool = false;
+    type Response: Serialize + DeserializeOwned + Send + 'static;
+
+    fn evaluate(&self, engine: &mut Engine) -> EngineResult<Self::Response>;
+}
+
+impl<T: PlainCliRpc> CliRpc for T {
+    const PATH: &'static str = T::PATH;
+    const INDEXES_CODE: bool = T::INDEXES_CODE;
+    const READ_ONLY_SHARED: bool = T::READ_ONLY_SHARED;
+    type Response = T::Response;
+    type Wire = T::Response;
+
+    fn evaluate(&self, engine: &mut Engine) -> EngineResult<Self::Response> {
+        PlainCliRpc::evaluate(self, engine)
+    }
+
+    fn into_wire(response: Self::Response) -> Self::Wire {
+        response
+    }
+
+    fn from_wire(wire: Self::Wire) -> Self::Response {
+        wire
+    }
+}
+
+/// Private UDS wire envelope pairing a report with non-serialized `Diagnostic.detail` entries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DiagnosticSidecar<T> {
+    pub(crate) report: T,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) diagnostic_details: Vec<(usize, DiagnosticDetail)>,
+}
+
+fn extract_details<'a>(
+    diags: impl Iterator<Item = &'a mut Diagnostic>,
+) -> Vec<(usize, DiagnosticDetail)> {
+    diags
+        .enumerate()
+        .filter_map(|(index, diag)| diag.detail.take().map(|detail| (index, detail)))
+        .collect()
+}
+
+fn attach_details<'a>(
+    diags: impl Iterator<Item = &'a mut Diagnostic>,
+    details: Vec<(usize, DiagnosticDetail)>,
+) {
+    let mut iter = diags.enumerate();
+    for (target, detail) in details {
+        if let Some((_, diag)) = iter.find(|(index, _)| *index == target) {
+            diag.detail = Some(detail);
+        }
+    }
 }
 
 /// Persisted metadata for an active per-worktree daemon (`daemon.json` in the runtime dir)
@@ -63,7 +122,6 @@ pub(crate) enum ApiErrorCode {
     NotFound,
     UnknownWorkspace,
     EngineError,
-    SerializationError,
 }
 
 impl From<ael_engine::ErrorCode> for ApiErrorCode {
@@ -113,65 +171,37 @@ impl ApiErrorEnvelope {
     }
 }
 
-/// Private UDS wire response for `/_cli/check`, with non-serialized diagnostic details attached.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct CheckRpcResponse {
-    #[serde(flatten)]
-    pub(crate) report: CheckReport,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) diagnostic_details: Vec<(usize, DiagnosticDetail)>,
-}
-
-fn check_diagnostics_mut(report: &mut CheckReport) -> &mut Vec<AgentDiagnostic> {
-    match &mut report.outcome {
+fn check_diagnostics_mut(report: &mut CheckReport) -> impl Iterator<Item = &mut Diagnostic> {
+    let diags = match &mut report.outcome {
         CheckOutcome::ReadonlySpecBlocked { diagnostics } => diagnostics,
         CheckOutcome::Evaluated(eval) => &mut eval.diagnostics,
-    }
-}
-
-impl CheckRpcResponse {
-    fn from_report(mut report: CheckReport) -> Self {
-        let diagnostic_details = check_diagnostics_mut(&mut report)
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(index, diag)| diag.diagnostic.detail.take().map(|detail| (index, detail)))
-            .collect();
-        Self {
-            report,
-            diagnostic_details,
-        }
-    }
-
-    fn into_report(self) -> CheckReport {
-        let Self {
-            mut report,
-            diagnostic_details,
-        } = self;
-        let diagnostics = check_diagnostics_mut(&mut report);
-        for (index, detail) in diagnostic_details {
-            if let Some(diag) = diagnostics.get_mut(index) {
-                diag.diagnostic.detail = Some(detail);
-            }
-        }
-        report
-    }
+    };
+    diags.iter_mut().map(|agent| &mut agent.diagnostic)
 }
 
 impl CliRpc for CheckOptions {
     const PATH: &'static str = "/_cli/check";
     type Response = CheckReport;
-    type Wire = CheckRpcResponse;
+    type Wire = DiagnosticSidecar<CheckReport>;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<CheckReport> {
         engine.check(self)
     }
 
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        CheckRpcResponse::from_report(response)
+    fn into_wire(mut report: Self::Response) -> Self::Wire {
+        let diagnostic_details = extract_details(check_diagnostics_mut(&mut report));
+        DiagnosticSidecar {
+            report,
+            diagnostic_details,
+        }
     }
 
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire.into_report()
+    fn from_wire(mut wire: Self::Wire) -> Self::Response {
+        attach_details(
+            check_diagnostics_mut(&mut wire.report),
+            wire.diagnostic_details,
+        );
+        wire.report
     }
 }
 
@@ -182,10 +212,9 @@ pub(crate) struct CliPinRequest {
     pub dry_run: bool,
 }
 
-impl CliRpc for CliPinRequest {
+impl PlainCliRpc for CliPinRequest {
     const PATH: &'static str = "/_cli/pin";
     type Response = PinReport;
-    type Wire = PinReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<PinReport> {
         if self.dry_run {
@@ -193,14 +222,6 @@ impl CliRpc for CliPinRequest {
         } else {
             engine.pin()
         }
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -211,23 +232,14 @@ pub(crate) struct CliMapRequest {
     pub(crate) query: Option<String>,
 }
 
-impl CliRpc for CliMapRequest {
+impl PlainCliRpc for CliMapRequest {
     const PATH: &'static str = "/_cli/map";
     const INDEXES_CODE: bool = false;
     const READ_ONLY_SHARED: bool = true;
     type Response = MapReport;
-    type Wire = MapReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<MapReport> {
         engine.map(self.query.as_deref())
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -238,47 +250,10 @@ pub(crate) struct CliDiffRequest {
     pub(crate) head: Option<GitRev>,
 }
 
-/// Private UDS wire response for `/_cli/diff`, with non-serialized drift details attached.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct DiffRpcResponse {
-    #[serde(flatten)]
-    pub(crate) report: DiffReport,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) diagnostic_details: Vec<(usize, DiagnosticDetail)>,
-}
-
-impl DiffRpcResponse {
-    fn from_report(mut report: DiffReport) -> Self {
-        let diagnostic_details = report
-            .drift_findings
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(index, diag)| diag.detail.take().map(|detail| (index, detail)))
-            .collect();
-        Self {
-            report,
-            diagnostic_details,
-        }
-    }
-
-    fn into_report(self) -> DiffReport {
-        let Self {
-            mut report,
-            diagnostic_details,
-        } = self;
-        for (index, detail) in diagnostic_details {
-            if let Some(diag) = report.drift_findings.get_mut(index) {
-                diag.detail = Some(detail);
-            }
-        }
-        report
-    }
-}
-
 impl CliRpc for CliDiffRequest {
     const PATH: &'static str = "/_cli/diff";
     type Response = DiffReport;
-    type Wire = DiffRpcResponse;
+    type Wire = DiagnosticSidecar<DiffReport>;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<DiffReport> {
         let head = self
@@ -288,12 +263,20 @@ impl CliRpc for CliDiffRequest {
         engine.diff(&self.base, &head)
     }
 
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        DiffRpcResponse::from_report(response)
+    fn into_wire(mut report: Self::Response) -> Self::Wire {
+        let diagnostic_details = extract_details(report.drift_findings.iter_mut());
+        DiagnosticSidecar {
+            report,
+            diagnostic_details,
+        }
     }
 
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire.into_report()
+    fn from_wire(mut wire: Self::Wire) -> Self::Response {
+        attach_details(
+            wire.report.drift_findings.iter_mut(),
+            wire.diagnostic_details,
+        );
+        wire.report
     }
 }
 
@@ -306,10 +289,9 @@ pub(crate) struct CliDiffImpactRequest {
     pub(crate) paths: Vec<String>,
 }
 
-impl CliRpc for CliDiffImpactRequest {
+impl PlainCliRpc for CliDiffImpactRequest {
     const PATH: &'static str = "/_cli/diff_impact";
     type Response = DiffImpactReport;
-    type Wire = DiffImpactReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<DiffImpactReport> {
         let head = self
@@ -317,14 +299,6 @@ impl CliRpc for CliDiffImpactRequest {
             .clone()
             .map_or(DiffTarget::Worktree, DiffTarget::Revision);
         engine.diff_impact(&self.base, &head, &self.paths)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -335,12 +309,11 @@ pub(crate) struct CliShowRequest {
     pub(crate) kind: Option<EntityKind>,
 }
 
-impl CliRpc for CliShowRequest {
+impl PlainCliRpc for CliShowRequest {
     const PATH: &'static str = "/_cli/show";
     const INDEXES_CODE: bool = false;
     const READ_ONLY_SHARED: bool = true;
     type Response = ShowReport;
-    type Wire = ShowReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<ShowReport> {
         let query = match self.kind {
@@ -348,14 +321,6 @@ impl CliRpc for CliShowRequest {
             None => ShowQuery::All,
         };
         engine.show(&query)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -367,22 +332,13 @@ pub(crate) struct CliContractsRequest {
     pub(crate) symbols: Vec<String>,
 }
 
-impl CliRpc for CliContractsRequest {
+impl PlainCliRpc for CliContractsRequest {
     const PATH: &'static str = "/_cli/contracts";
     const READ_ONLY_SHARED: bool = true;
     type Response = EditContractBatch;
-    type Wire = EditContractBatch;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<EditContractBatch> {
         engine.edit_contracts_with_symbols(&self.paths, &self.symbols)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -393,22 +349,13 @@ pub(crate) struct CliHistoryRequest {
     pub(crate) commits: usize,
 }
 
-impl CliRpc for CliHistoryRequest {
+impl PlainCliRpc for CliHistoryRequest {
     const PATH: &'static str = "/_cli/history";
     const INDEXES_CODE: bool = false;
     type Response = HistoryBatch;
-    type Wire = HistoryBatch;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<HistoryBatch> {
         engine.history_batch(&self.targets, self.commits)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -422,11 +369,10 @@ pub(crate) struct CliContextRequest {
     pub(crate) scope: ContextScope,
 }
 
-impl CliRpc for CliContextRequest {
+impl PlainCliRpc for CliContextRequest {
     const PATH: &'static str = "/_cli/context";
     const READ_ONLY_SHARED: bool = true;
     type Response = RenderedContext;
-    type Wire = RenderedContext;
 
     /// Render here, where the engine ran: the envelope's rendering inputs do not serialize.
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<RenderedContext> {
@@ -447,31 +393,14 @@ impl CliRpc for CliContextRequest {
             envelope: context.envelope,
         })
     }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
-    }
 }
 
-impl CliRpc for VetOptions {
+impl PlainCliRpc for VetOptions {
     const PATH: &'static str = "/_cli/vet";
     type Response = VetReport;
-    type Wire = VetReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<VetReport> {
         engine.vet(self)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -482,21 +411,12 @@ pub(crate) struct CliScanRequest {
     pub(crate) options: ScanOptions,
 }
 
-impl CliRpc for CliScanRequest {
+impl PlainCliRpc for CliScanRequest {
     const PATH: &'static str = "/_cli/scan";
     type Response = RepoScan;
-    type Wire = RepoScan;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<RepoScan> {
         engine.scan(&self.options)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -507,21 +427,12 @@ pub(crate) struct CliScanJsonlRequest {
     pub(crate) options: ScanOptions,
 }
 
-impl CliRpc for CliScanJsonlRequest {
+impl PlainCliRpc for CliScanJsonlRequest {
     const PATH: &'static str = "/_cli/scan_jsonl";
     type Response = String;
-    type Wire = String;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<String> {
         engine.scan_jsonl(&self.options)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -582,21 +493,12 @@ pub(crate) struct CliAnchorScanRequest {
     pub(crate) options: ael_engine::AnchorScanOptions,
 }
 
-impl CliRpc for CliAnchorScanRequest {
+impl PlainCliRpc for CliAnchorScanRequest {
     const PATH: &'static str = "/_cli/anchors";
     type Response = ael_engine::AnchorScanReport;
-    type Wire = ael_engine::AnchorScanReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<Self::Response> {
         engine.scan_anchors_report(&self.options)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }
 
@@ -606,20 +508,11 @@ pub(crate) struct CliRefsScanRequest {
     pub(crate) options: ael_engine::RefsScanOptions,
 }
 
-impl CliRpc for CliRefsScanRequest {
+impl PlainCliRpc for CliRefsScanRequest {
     const PATH: &'static str = "/_cli/refs";
     type Response = ael_engine::RefsScanReport;
-    type Wire = ael_engine::RefsScanReport;
 
     fn evaluate(&self, engine: &mut Engine) -> EngineResult<Self::Response> {
         engine.scan_refs_report(&self.options)
-    }
-
-    fn into_wire(response: Self::Response) -> Self::Wire {
-        response
-    }
-
-    fn from_wire(wire: Self::Wire) -> Self::Response {
-        wire
     }
 }

@@ -266,10 +266,13 @@ impl InvariantProvenance {
             .join(", ")
     }
 
-    pub(super) fn trigger_entries(&self) -> Vec<(String, Vec<String>)> {
+    pub(super) fn trigger_entries(&self) -> Vec<ael_model::InvariantTrigger> {
         self.files
             .iter()
-            .map(|(file, symbols)| (file.clone(), symbols.iter().cloned().collect()))
+            .map(|(file, symbols)| ael_model::InvariantTrigger {
+                file: file.clone(),
+                symbols: symbols.iter().cloned().collect(),
+            })
             .collect()
     }
 }

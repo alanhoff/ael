@@ -371,11 +371,13 @@ pub enum ResolveEntityError {
 pub enum DecisionPolicy {
     /// Follow `key` and its owning component hierarchy; rules also collect `motivated_by`.
     Hierarchy,
+    /// Follow `key` and its immediate owning component (`Affects` only); unowned entities fall
+    /// back to [`Self::Hierarchy`].
+    Leaf,
     /// Follow `key`, its immediate owning component, and preserved invariants; rules also collect
     /// `motivated_by`.
     LeafAndPreserved,
-    /// Follow `key` and preserved invariants, accepting `motivated_by` on rules and direct
-    /// `Decision` seeds.
+    /// Follow `key` and preserved invariants; `Invariant` targets also collect `motivated_by`.
     AnchorDrift,
 }
 
@@ -390,20 +392,16 @@ impl DecisionPolicy {
                 kind,
                 EntityKind::Invariant | EntityKind::Constraint | EntityKind::Requirement
             ),
-            Self::AnchorDrift => matches!(
-                kind,
-                EntityKind::Invariant
-                    | EntityKind::Constraint
-                    | EntityKind::Requirement
-                    | EntityKind::Decision
-            ),
+            Self::Leaf => false,
+            Self::AnchorDrift => matches!(kind, EntityKind::Invariant),
         }
     }
 }
 
 /// Compiled in-memory semantic graph rebuilt deterministically per run.
 #[serde_as]
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "GraphWire")]
 pub struct Graph {
     #[serde_as(as = "BTreeMap<DisplayFromStr, _>")]
     pub entities: BTreeMap<EntityKey, Entity>,
@@ -444,24 +442,19 @@ struct GraphWire {
     diagnostics: Vec<Diagnostic>,
 }
 
-impl<'de> Deserialize<'de> for Graph {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let wire = GraphWire::deserialize(deserializer)?;
+impl From<GraphWire> for Graph {
+    fn from(wire: GraphWire) -> Self {
         let mut owner_globs = OwnerGlobSet::default();
         for (key, merged) in &wire.impl_bindings {
-            if key.kind != EntityKind::Component {
-                continue;
-            }
-            for glob in merged.glob_refs() {
-                if let Ok(compiled) = OwnerGlob::compile(&glob.pattern) {
-                    owner_globs.insert(key.clone(), compiled);
+            if key.kind == EntityKind::Component {
+                for glob in merged.glob_refs() {
+                    if let Ok(compiled) = OwnerGlob::compile(&glob.pattern) {
+                        owner_globs.insert(key.clone(), compiled);
+                    }
                 }
             }
         }
-        Ok(Self {
+        Self {
             entities: wire.entities,
             forward: wire.forward,
             reverse: wire.reverse,
@@ -470,7 +463,7 @@ impl<'de> Deserialize<'de> for Graph {
             enabled_packs: wire.enabled_packs,
             diagnostics: wire.diagnostics,
             owner_globs,
-        })
+        }
     }
 }
 
@@ -570,8 +563,8 @@ impl Graph {
         // Merge and validate `impl.Bind` overlays deterministically.
         let mut impl_bindings: BTreeMap<EntityKey, MergedImplBinding> = BTreeMap::new();
         // Compile each accepted component ownership glob once with its `impl.Bind` source location.
-        let mut compiled_globs: BTreeMap<EntityKey, BTreeMap<String, OwnerGlob>> = BTreeMap::new();
-        let mut rejected_globs: BTreeSet<(EntityKey, String)> = BTreeSet::new();
+        let mut compiled_globs: BTreeMap<EntityKey, BTreeMap<String, Option<OwnerGlob>>> =
+            BTreeMap::new();
         for bind in impl_binds {
             let Some(target_entity) = entity_map.get(&bind.target) else {
                 diagnostics.push(
@@ -610,34 +603,26 @@ impl Graph {
                 if let CodeRef::Glob(glob) = &item
                     && bind.target.kind == EntityKind::Component
                 {
-                    let pattern = glob.pattern.clone();
-                    let rejected_key = (bind.target.clone(), pattern.clone());
-                    let already_compiled = compiled_globs
-                        .get(&bind.target)
-                        .is_some_and(|patterns| patterns.contains_key(&pattern));
-                    if already_compiled {
-                        valid_code.push(item);
+                    let slot = compiled_globs.entry(bind.target.clone()).or_default();
+                    if let Some(existing) = slot.get(&glob.pattern) {
+                        if existing.is_some() {
+                            valid_code.push(item);
+                        }
                         continue;
                     }
-                    if rejected_globs.contains(&rejected_key) {
-                        continue;
-                    }
-                    match OwnerGlob::compile(&pattern) {
+                    match OwnerGlob::compile(&glob.pattern) {
                         Ok(compiled) => {
-                            compiled_globs
-                                .entry(bind.target.clone())
-                                .or_default()
-                                .insert(pattern, compiled);
+                            slot.insert(glob.pattern.clone(), Some(compiled));
                             valid_code.push(item);
                         }
                         Err(error) => {
-                            rejected_globs.insert(rejected_key);
+                            slot.insert(glob.pattern.clone(), None);
                             diagnostics.push(
                                 Diagnostic::new(
                                     Rule::SpecInvalidBind,
                                     format!(
-                                        "Invalid ownership glob `{pattern}` for {}: {error}",
-                                        bind.target
+                                        "Invalid ownership glob `{}` for {}: {error}",
+                                        glob.pattern, bind.target
                                     ),
                                 )
                                 .with_entity(bind.target.clone())
@@ -699,19 +684,11 @@ impl Graph {
             merged.locs.dedup();
         }
 
-        // Assemble the compiled ownership set in the same deterministic order as `owned_globs`.
+        // `compiled_globs` is already sorted by `(EntityKey, pattern)`, matching `owned_globs`.
         let mut owner_globs = OwnerGlobSet::default();
-        for (key, merged) in &impl_bindings {
-            if key.kind != EntityKind::Component {
-                continue;
-            }
-            let Some(mut patterns) = compiled_globs.remove(key) else {
-                continue;
-            };
-            for glob in merged.glob_refs() {
-                if let Some(compiled) = patterns.remove(&glob.pattern) {
-                    owner_globs.insert(key.clone(), compiled);
-                }
+        for (key, patterns) in compiled_globs {
+            for compiled in patterns.into_values().flatten() {
+                owner_globs.insert(key.clone(), compiled);
             }
         }
 
@@ -1549,6 +1526,7 @@ impl Graph {
                 }
             };
 
+        let mut unowned_leaf_fallback = false;
         for &seed in &seed_keys {
             push_target(&mut direct_targets, &mut seen, seed.clone());
             match policy {
@@ -1557,6 +1535,13 @@ impl Graph {
                         for ancestor in self.component_ancestors(&owner) {
                             push_target(&mut direct_targets, &mut seen, ancestor);
                         }
+                    }
+                }
+                DecisionPolicy::Leaf => {
+                    if let Some(owner) = self.owning_component(seed) {
+                        push_target(&mut direct_targets, &mut seen, owner);
+                    } else {
+                        unowned_leaf_fallback = true;
                     }
                 }
                 DecisionPolicy::LeafAndPreserved => {
@@ -1579,6 +1564,11 @@ impl Graph {
             }
         }
 
+        let effective_policy = if unowned_leaf_fallback {
+            DecisionPolicy::Hierarchy
+        } else {
+            policy
+        };
         let mut matches = BTreeMap::new();
         for target in &targets {
             for edge in self.incoming(target) {
@@ -1587,20 +1577,13 @@ impl Graph {
                 }
                 let accepted = match edge.rel {
                     EdgeRel::Affects => true,
-                    EdgeRel::MotivatedBy => policy.accepts_motivated_by(target.kind),
+                    EdgeRel::MotivatedBy => effective_policy.accepts_motivated_by(target.kind),
                     _ => false,
                 };
                 if accepted {
                     matches
                         .entry(edge.src.clone())
                         .or_insert_with(|| target.clone());
-                }
-            }
-        }
-        if matches!(policy, DecisionPolicy::AnchorDrift) {
-            for seed in seed_keys {
-                if seed.kind == EntityKind::Decision && self.entities.contains_key(seed) {
-                    matches.entry(seed.clone()).or_insert_with(|| seed.clone());
                 }
             }
         }

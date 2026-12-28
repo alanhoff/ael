@@ -335,22 +335,40 @@ impl ForbiddenBoundary {
             // A bare forbid has no cited policy. A decision governing its declared target
             // can explain the boundary when the decision is itself motivated by a constraint.
             let target = self.origin.entry.key();
-            return graph
-                .decisions_matching(std::iter::once(&target), DecisionPolicy::AnchorDrift)
-                .into_iter()
-                .filter(|decision| {
-                    let outgoing = graph.outgoing(&decision.key);
-                    outgoing
-                        .iter()
-                        .any(|edge| edge.rel == EdgeRel::Affects && edge.dst == target)
-                        && outgoing.iter().any(|edge| {
-                            edge.rel == EdgeRel::MotivatedBy
-                                && edge.dst.kind == EntityKind::Constraint
-                        })
-                })
-                .collect();
+            let mut decisions = BTreeMap::new();
+            for edge in graph.incoming(&target) {
+                if edge.rel == EdgeRel::Affects
+                    && edge.src.kind == EntityKind::Decision
+                    && graph.outgoing(&edge.src).iter().any(|out| {
+                        out.rel == EdgeRel::MotivatedBy && out.dst.kind == EntityKind::Constraint
+                    })
+                    && let Some(decision) = graph
+                        .entities
+                        .get(&edge.src)
+                        .and_then(GoverningDecision::from_entity)
+                {
+                    decisions.insert(edge.src.clone(), decision);
+                }
+            }
+            return decisions.into_values().collect();
         }
-        graph.decisions_matching(per.iter(), DecisionPolicy::AnchorDrift)
+        let mut decisions: BTreeMap<EntityKey, GoverningDecision> = graph
+            .decisions_matching(per.iter(), DecisionPolicy::Hierarchy)
+            .into_iter()
+            .map(|decision| (decision.key.clone(), decision))
+            .collect();
+        for key in &per {
+            if key.kind == EntityKind::Decision
+                && !decisions.contains_key(key)
+                && let Some(decision) = graph
+                    .entities
+                    .get(key)
+                    .and_then(GoverningDecision::from_entity)
+            {
+                decisions.insert(key.clone(), decision);
+            }
+        }
+        decisions.into_values().collect()
     }
 }
 
